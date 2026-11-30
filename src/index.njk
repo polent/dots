@@ -24,7 +24,7 @@ skipLabel: "Skip to orbital simulation"
       </div>
       <div class="metric-item" id="debrisMetricWrap" hidden>
         <span class="metric-label">Space Debris (1mm–10cm)</span>
-        <span class="metric-value metric-value--debris">231,000,000+</span>
+        <span id="debrisCount" class="metric-value metric-value--debris">231,000,000+</span>
       </div>
     </div>
   </section>
@@ -57,6 +57,19 @@ skipLabel: "Skip to orbital simulation"
     </div>
 
     <div id="satTooltip" class="sat-tooltip" role="status" aria-live="polite" hidden></div>
+
+    <div id="kesslerEndCard" class="kessler-end-card" role="dialog" aria-labelledby="kesslerEndTitle" hidden>
+      <p class="kessler-end-kicker">Orbital Lockout · Cascade Complete</p>
+      <h2 id="kesslerEndTitle" class="kessler-end-title">The Sky Is Closed.</h2>
+      <p id="kesslerEndStats" class="kessler-end-stats">0 active satellites · 266,230,000+ debris objects</p>
+      <blockquote class="kessler-end-quote">
+        We treat low Earth orbit like a free dumping ground for quick profit. Without strict launch limits and international rules, our own trash will lock us out of space for centuries.
+      </blockquote>
+      <div class="kessler-end-actions">
+        <span class="brand-subtitle">Ready to start over?</span>
+        <button type="button" id="kesslerResetBtn" class="kessler-reset-btn">Reset Simulation</button>
+      </div>
+    </div>
 
     <div class="stage-legend" role="group" aria-label="Satellite types">
       <button type="button" class="legend-type-btn" data-sat-type="starlink" aria-pressed="false">
@@ -115,6 +128,10 @@ skipLabel: "Skip to orbital simulation"
           <span class="switch-thumb"></span>
         </span>
         <span>Show Space Debris</span>
+      </button>
+
+      <button type="button" id="kesslerBtn" class="kessler-btn" aria-pressed="false">
+        <span id="kesslerBtnLabel">Kessler Syndrome</span>
       </button>
     </div>
 

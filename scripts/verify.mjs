@@ -145,10 +145,17 @@ const requiredSimIds = [
   "earthGlobeCanvas",
   "orbitalCanvas",
   "satTooltip",
+  "debrisCount",
   "debrisLegendItem",
   "playPauseBtn",
   "yearSlider",
   "debrisSwitch",
+  "kesslerBtn",
+  "kesslerBtnLabel",
+  "kesslerEndCard",
+  "kesslerEndTitle",
+  "kesslerEndStats",
+  "kesslerResetBtn",
   "themeToggle",
 ];
 for (const id of requiredSimIds) {
@@ -406,6 +413,31 @@ async function runBrowserTests() {
     await page.click("#themeToggle");
     const themeAfterSecond = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
     assert.notEqual(themeAfterFirst, themeAfterSecond);
+
+    // Kessler Syndrome cascade escalation, debris increase, end card & reset
+    await page.click('.milestone-btn[data-year="2038"]');
+    assert.equal(await page.isVisible("#kesslerEndCard"), false);
+    await page.click("#kesslerBtn");
+    assert.equal(await page.getAttribute("#kesslerBtn", "aria-pressed"), "true");
+    assert.equal(await page.textContent("#kesslerBtnLabel"), "Reset Orbit");
+    await page.waitForFunction(
+      () => {
+        const el = document.getElementById("debrisCount");
+        if (!el) return false;
+        const val = Number(el.textContent.replace(/[^0-9]/g, ""));
+        return val > 231000000;
+      },
+      null,
+      { timeout: 5000 }
+    );
+    await page.waitForSelector("#kesslerEndCard:not([hidden])", { timeout: 10000 });
+    assert.equal(await page.textContent("#kesslerEndTitle"), "The Sky Is Closed.");
+    const endStats = await page.textContent("#kesslerEndStats");
+    assert.ok(endStats && endStats.includes("0 active satellites"), `Unexpected end stats: ${endStats}`);
+    await page.click("#kesslerResetBtn");
+    assert.equal(await page.isVisible("#kesslerEndCard"), false);
+    assert.equal(await page.getAttribute("#kesslerBtn", "aria-pressed"), "false");
+    assert.equal(await page.textContent("#kesslerBtnLabel"), "Kessler Syndrome");
 
     // Navigation to Why This Matters
     await page.click('a.nav-link[href="disclaimer.html"]');
