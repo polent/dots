@@ -71,6 +71,8 @@
   if (!ctx) return;
 
   var earthDisc = document.getElementById("earthDisc");
+  var earthImg = document.getElementById("earthImg");
+  var earthGlobeCanvas = document.getElementById("earthGlobeCanvas");
   var yearReadout = document.getElementById("yearReadout");
   var milestoneContext = document.getElementById("milestoneContext");
   var satCount = document.getElementById("satCount");
@@ -137,6 +139,10 @@
         "<strong>Black Star (2040):</strong> Full 1,000,000-satellite Starmind fleet plus Starlink and rival constellations—Earth veiled inside a dense shell of black dots.",
     },
   ];
+
+  function clamp(val, min, max) {
+    return val < min ? min : val > max ? max : val;
+  }
 
   function interpolateSatellites(year) {
     if (year <= MILESTONES[0].year) return MILESTONES[0].satellites;
@@ -253,7 +259,170 @@
     simTime: 0,
     hoveredType: null,
     lockedType: null,
+    rotYaw: 0,
+    rotPitch: 0,
+    velYaw: 0,
+    velPitch: 0,
+    hoverYaw: 0,
+    hoverPitch: 0,
+    targetHoverYaw: 0,
+    targetHoverPitch: 0,
+    isDragging: false,
+    dragPointerId: null,
+    lastPointerX: 0,
+    lastPointerY: 0,
+    earthBrightness: 1.24,
   };
+
+  /* ------------------------------------------------------------------
+     Vanilla WebGL 3D Earth Sphere Renderer
+     ------------------------------------------------------------------ */
+  function initEarthWebGL() {
+    if (!earthGlobeCanvas || !earthImg) return null;
+
+    var gl = null;
+    try {
+      gl =
+        earthGlobeCanvas.getContext("webgl", { alpha: true, antialias: true }) ||
+        earthGlobeCanvas.getContext("experimental-webgl", { alpha: true, antialias: true });
+    } catch (e) {
+      gl = null;
+    }
+    if (!gl) return null;
+
+    var vsSource =
+      "attribute vec2 aPos;" +
+      "varying vec2 vUv;" +
+      "void main(){" +
+      "  vUv = aPos * 0.5 + 0.5;" +
+      "  gl_Position = vec4(aPos, 0.0, 1.0);" +
+      "}";
+
+    var fsSource =
+      "precision mediump float;" +
+      "varying vec2 vUv;" +
+      "uniform sampler2D uTex;" +
+      "uniform float uYaw;" +
+      "uniform float uPitch;" +
+      "uniform float uBrightness;" +
+      "void main(){" +
+      "  vec2 p = vUv * 2.0 - 1.0;" +
+      "  float r2 = dot(p, p);" +
+      "  if (r2 > 1.0) discard;" +
+      "  float nz = sqrt(max(0.0, 1.0 - r2));" +
+      "  float cp = cos(uPitch), sp = sin(uPitch);" +
+      "  float cy = cos(uYaw), sy = sin(uYaw);" +
+      "  float y1 = p.y * cp + nz * sp;" +
+      "  float z1 = -p.y * sp + nz * cp;" +
+      "  float wx = p.x * cy - z1 * sy;" +
+      "  float wz = p.x * sy + z1 * cy;" +
+      "  float wy = y1;" +
+      "  float backMix = smoothstep(-0.25, 0.25, wz);" +
+      "  vec2 uvFront = vec2(0.5 + wx * 0.368, 0.5 - wy * 0.368);" +
+      "  vec2 uvBack = vec2(0.5 - wx * 0.355, 0.5 - wy * 0.355);" +
+      "  vec3 col = mix(texture2D(uTex, uvBack).rgb * 0.92, texture2D(uTex, uvFront).rgb, backMix);" +
+      "  vec3 lightDir = normalize(vec3(0.32, 0.28, 0.90));" +
+      "  float diff = clamp(dot(vec3(p.x, p.y, nz), lightDir), 0.0, 1.0);" +
+      "  float light = 0.72 + 0.30 * diff;" +
+      "  float rim = pow(1.0 - nz, 2.4) * 0.22;" +
+      "  col = col * light * uBrightness + vec3(0.48, 0.76, 0.96) * rim * uBrightness;" +
+      "  col = clamp((col - 0.5) * 0.94 + 0.5, 0.0, 1.0);" +
+      "  float alpha = smoothstep(1.0, 0.985, r2);" +
+      "  gl_FragColor = vec4(col, alpha);" +
+      "}";
+
+    function compileShader(type, source) {
+      var shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        gl.deleteShader(shader);
+        return null;
+      }
+      return shader;
+    }
+
+    var vs = compileShader(gl.VERTEX_SHADER, vsSource);
+    var fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
+    if (!vs || !fs) return null;
+
+    var program = gl.createProgram();
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+
+    gl.useProgram(program);
+
+    var buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+    var aPos = gl.getAttribLocation(program, "aPos");
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    var uTex = gl.getUniformLocation(program, "uTex");
+    var uYaw = gl.getUniformLocation(program, "uYaw");
+    var uPitch = gl.getUniformLocation(program, "uPitch");
+    var uBrightness = gl.getUniformLocation(program, "uBrightness");
+
+    var texture = gl.createTexture();
+    var textureReady = false;
+
+    function uploadTexture() {
+      if (!earthImg.naturalWidth) return;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, earthImg);
+      textureReady = true;
+      if (earthDisc) earthDisc.classList.add("is-webgl-ready");
+    }
+
+    if (earthImg.complete && earthImg.naturalWidth > 0) {
+      uploadTexture();
+    } else {
+      earthImg.addEventListener("load", uploadTexture);
+    }
+
+    function resize() {
+      var rect = earthGlobeCanvas.getBoundingClientRect();
+      var gDpr = Math.min(window.devicePixelRatio || 1, 2);
+      var w = Math.max(1, Math.round((rect.width || 300) * gDpr));
+      var h = Math.max(1, Math.round((rect.height || 300) * gDpr));
+      if (earthGlobeCanvas.width !== w || earthGlobeCanvas.height !== h) {
+        earthGlobeCanvas.width = w;
+        earthGlobeCanvas.height = h;
+      }
+      gl.viewport(0, 0, w, h);
+    }
+
+    resize();
+
+    return {
+      resize: resize,
+      render: function (yaw, pitch, brightness) {
+        if (!textureReady) return false;
+        gl.useProgram(program);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.uniform1i(uTex, 0);
+        gl.uniform1f(uYaw, yaw);
+        gl.uniform1f(uPitch, pitch);
+        gl.uniform1f(uBrightness, brightness);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        return true;
+      },
+    };
+  }
+
+  var earthWebGL = initEarthWebGL();
 
   var TYPE_NAMES = ["others", "starlink", "starmind"];
   var TYPE_LABELS = {
@@ -303,13 +472,13 @@
       yearSlider.setAttribute("aria-valuetext", displayYear + ", " + milestone.title);
       canvas.setAttribute(
         "aria-label",
-        "Animated projection for year " +
+        "Animated 3D projection for year " +
           displayYear +
           " (" +
           milestone.title +
           ") showing " +
           satText +
-          " active low-Earth orbit satellites as black dots"
+          " active low-Earth orbit satellites as black dots. Drag or use arrow keys to rotate the globe."
       );
     }
 
@@ -340,17 +509,17 @@
     if (earthDisc) {
       if (state.year > 2034) {
         var surge = Math.min(1, (state.year - 2034) / 6);
-        var brightness = 1.24 - surge * 0.42;
+        state.earthBrightness = 1.24 - surge * 0.42;
         earthDisc.style.opacity = (1 - surge * 0.12).toFixed(3);
-        var img = earthDisc.querySelector("img");
-        if (img) {
-          img.style.filter = "brightness(" + brightness.toFixed(2) + ") contrast(0.95) saturate(1.02)";
+        if (earthImg) {
+          earthImg.style.filter =
+            "brightness(" + state.earthBrightness.toFixed(2) + ") contrast(0.95) saturate(1.02)";
         }
       } else {
+        state.earthBrightness = 1.24;
         earthDisc.style.opacity = "1";
-        var imgReset = earthDisc.querySelector("img");
-        if (imgReset) {
-          imgReset.style.filter = "brightness(1.24) contrast(0.92) saturate(1.06)";
+        if (earthImg) {
+          earthImg.style.filter = "brightness(1.24) contrast(0.92) saturate(1.06)";
         }
       }
     }
@@ -367,10 +536,16 @@
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (earthWebGL) earthWebGL.resize();
   }
 
   window.addEventListener("resize", resizeCanvas);
   resizeCanvas();
+
+  function syncRotationAttrs(effYaw, effPitch) {
+    canvas.setAttribute("data-rot-yaw", effYaw.toFixed(2));
+    canvas.setAttribute("data-rot-pitch", effPitch.toFixed(2));
+  }
 
   function renderFrame(dt) {
     if (state.playing) {
@@ -380,8 +555,37 @@
         state.year = 2040;
         state.playing = false;
       }
+      if (!state.isDragging) {
+        state.rotYaw += dt * 0.08;
+      }
       updateUI();
     }
+
+    if (!state.isDragging) {
+      state.rotYaw += state.velYaw;
+      state.rotPitch = clamp(state.rotPitch + state.velPitch, -1.35, 1.35);
+      state.velYaw *= 0.92;
+      state.velPitch *= 0.92;
+      if (Math.abs(state.velYaw) < 0.0001) state.velYaw = 0;
+      if (Math.abs(state.velPitch) < 0.0001) state.velPitch = 0;
+    }
+
+    var hoverEase = prefersReducedMotion ? 1 : Math.min(1, dt * 8);
+    state.hoverYaw += (state.targetHoverYaw - state.hoverYaw) * hoverEase;
+    state.hoverPitch += (state.targetHoverPitch - state.hoverPitch) * hoverEase;
+
+    var effYaw = state.rotYaw + state.hoverYaw;
+    var effPitch = clamp(state.rotPitch + state.hoverPitch, -1.4, 1.4);
+    syncRotationAttrs(effYaw, effPitch);
+
+    if (earthWebGL) {
+      earthWebGL.render(effYaw, effPitch, state.earthBrightness);
+    }
+
+    var cosYaw = Math.cos(effYaw);
+    var sinYaw = Math.sin(effYaw);
+    var cosPitch = Math.cos(effPitch);
+    var sinPitch = Math.sin(effPitch);
 
     ctx.clearRect(0, 0, width, height);
 
@@ -416,9 +620,15 @@
         var yOrbD = sinPD * cosID;
         var zOrbD = sinPD * sinID;
 
-        var xD = xOrbD * cosRD - yOrbD * sinRD;
-        var yD = zOrbD;
-        var zD = xOrbD * sinRD + yOrbD * cosRD;
+        var xWD = xOrbD * cosRD - yOrbD * sinRD;
+        var yWD = zOrbD;
+        var zWD = xOrbD * sinRD + yOrbD * cosRD;
+
+        var x1D = xWD * cosYaw + zWD * sinYaw;
+        var z1D = -xWD * sinYaw + zWD * cosYaw;
+        var yD = yWD * cosPitch - z1D * sinPitch;
+        var zD = yWD * sinPitch + z1D * cosPitch;
+        var xD = x1D;
 
         if (zD > -0.15) {
           var pxD = cx + xD * rD;
@@ -456,9 +666,16 @@
       var yOrb = sinP * cosI;
       var zOrb = sinP * sinI;
 
-      var x = xOrb * cosR - yOrb * sinR;
-      var y = zOrb;
-      var z = xOrb * sinR + yOrb * cosR;
+      var xW = xOrb * cosR - yOrb * sinR;
+      var yW = zOrb;
+      var zW = xOrb * sinR + yOrb * cosR;
+
+      // Apply user ball rotation (yaw around Y, then pitch around X)
+      var x1 = xW * cosYaw + zW * sinYaw;
+      var z1 = -xW * sinYaw + zW * cosYaw;
+      var y = yW * cosPitch - z1 * sinPitch;
+      var z = yW * sinPitch + z1 * cosPitch;
+      var x = x1;
 
       var radialDistSq = x * x + y * y;
       var satRNorm = satData[off + 4];
@@ -562,18 +779,74 @@
     })(legendTypeBtns[l]);
   }
 
-  canvas.addEventListener("mousemove", function (e) {
+  /* ------------------------------------------------------------------
+     Pointer Drag, Touch Ball Rotation, Cursor Parallax & Hover Tooltip
+     ------------------------------------------------------------------ */
+  canvas.addEventListener("pointerdown", function (e) {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+    state.isDragging = true;
+    state.dragPointerId = e.pointerId;
+    state.lastPointerX = e.clientX;
+    state.lastPointerY = e.clientY;
+    state.velYaw = 0;
+    state.velPitch = 0;
+    canvas.classList.add("is-dragging");
+    satTooltip.hidden = true;
+    if (canvas.setPointerCapture) {
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch (err) {
+        /* Ignore capture errors */
+      }
+    }
+  });
+
+  function endDrag(e) {
+    if (!state.isDragging) return;
+    if (state.dragPointerId !== null && e.pointerId !== undefined && e.pointerId !== state.dragPointerId) return;
+    state.isDragging = false;
+    state.dragPointerId = null;
+    canvas.classList.remove("is-dragging");
+  }
+
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  canvas.addEventListener("pointermove", function (e) {
     var rect = canvas.getBoundingClientRect();
     var mx = e.clientX - rect.left;
     var my = e.clientY - rect.top;
+
+    if (state.isDragging && (state.dragPointerId === null || e.pointerId === state.dragPointerId)) {
+      var dx = e.clientX - state.lastPointerX;
+      var dy = e.clientY - state.lastPointerY;
+      state.lastPointerX = e.clientX;
+      state.lastPointerY = e.clientY;
+
+      var deltaYaw = dx * 0.007;
+      var deltaPitch = dy * 0.007;
+      state.rotYaw += deltaYaw;
+      state.rotPitch = clamp(state.rotPitch + deltaPitch, -1.35, 1.35);
+      state.velYaw = deltaYaw * 0.7;
+      state.velPitch = deltaPitch * 0.7;
+      satTooltip.hidden = true;
+      return;
+    }
+
+    if (e.pointerType !== "touch" && rect.width > 0 && rect.height > 0) {
+      var normX = clamp((mx / rect.width) * 2 - 1, -1, 1);
+      var normY = clamp((my / rect.height) * 2 - 1, -1, 1);
+      state.targetHoverYaw = normX * 0.18;
+      state.targetHoverPitch = normY * 0.14;
+    }
 
     var bestDistSq = 196;
     var bestType = -1;
 
     for (var h = 0; h < hitCount; h++) {
-      var dx = hitX[h] - mx;
-      var dy = hitY[h] - my;
-      var dSq = dx * dx + dy * dy;
+      var hdx = hitX[h] - mx;
+      var hdy = hitY[h] - my;
+      var dSq = hdx * hdx + hdy * hdy;
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestType = hitType[h];
@@ -592,14 +865,44 @@
     } else {
       setHoveredType(null);
       satTooltip.hidden = true;
-      canvas.style.cursor = "default";
+      canvas.style.cursor = "grab";
     }
   });
 
-  canvas.addEventListener("mouseleave", function () {
-    setHoveredType(null);
-    satTooltip.hidden = true;
-    canvas.style.cursor = "default";
+  canvas.addEventListener("pointerleave", function (e) {
+    if (!state.isDragging) {
+      state.targetHoverYaw = 0;
+      state.targetHoverPitch = 0;
+      setHoveredType(null);
+      satTooltip.hidden = true;
+      canvas.style.cursor = "grab";
+    }
+    if (e.pointerType === "mouse" && state.isDragging) {
+      endDrag(e);
+    }
+  });
+
+  canvas.addEventListener("keydown", function (e) {
+    var step = 0.15;
+    if (e.code === "ArrowLeft") {
+      e.preventDefault();
+      state.rotYaw -= step;
+    } else if (e.code === "ArrowRight") {
+      e.preventDefault();
+      state.rotYaw += step;
+    } else if (e.code === "ArrowUp") {
+      e.preventDefault();
+      state.rotPitch = clamp(state.rotPitch - step, -1.35, 1.35);
+    } else if (e.code === "ArrowDown") {
+      e.preventDefault();
+      state.rotPitch = clamp(state.rotPitch + step, -1.35, 1.35);
+    } else if (e.code === "Home" || e.code === "KeyR") {
+      e.preventDefault();
+      state.rotYaw = 0;
+      state.rotPitch = 0;
+      state.velYaw = 0;
+      state.velPitch = 0;
+    }
   });
 
   document.addEventListener("keydown", function (e) {

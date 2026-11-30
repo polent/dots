@@ -71,6 +71,8 @@ const requiredSimIds = [
   "debrisMetricWrap",
   "globeContainer",
   "earthDisc",
+  "earthImg",
+  "earthGlobeCanvas",
   "orbitalCanvas",
   "satTooltip",
   "debrisLegendItem",
@@ -168,13 +170,23 @@ auditSeoAndA11y(indexHtml, "https://dots.polente.de/", "WebApplication", "#main-
 auditSeoAndA11y(disclaimerHtml, "https://dots.polente.de/disclaimer.html", "TechArticle", "#article-content");
 auditSeoAndA11y(compatDisclaimerHtml, "https://dots.polente.de/disclaimer.html", "TechArticle", "#article-content");
 
-// 4. Simulation-specific & Editorial-specific A11y checks
+// 4. Simulation-specific, Editorial, LICENSE & README checks
 assert.ok(indexHtml.includes('role="switch"'), "Debris toggle must have role=switch");
 assert.ok(indexHtml.includes('aria-live="polite"'), "Year readout / tooltip must have aria-live=polite");
 assert.ok(indexHtml.includes('role="img"'), "Orbital canvas must have role=img");
+assert.ok(indexHtml.includes('tabindex="0"'), "Orbital canvas must be keyboard focusable via tabindex=0");
 assert.ok(indexHtml.includes('alt="High-brightness NASA Blue Marble'), "Earth image must have descriptive alt text");
 assert.ok(disclaimerHtml.includes('<caption class="sr-only">'), "Milestones table must have an accessible caption");
 assert.ok(disclaimerHtml.includes('scope="col"'), "Milestones table headers must use scope=col");
+
+const licenseText = fs.readFileSync(path.join(rootDir, "LICENSE"), "utf8");
+assert.ok(licenseText.includes("MIT License"), "LICENSE must be MIT License");
+assert.ok(licenseText.includes("Copyright (c) 2026 Holger Hellinger"), "LICENSE must credit Holger Hellinger");
+
+const readmeText = fs.readFileSync(path.join(rootDir, "README.md"), "utf8");
+assert.ok(readmeText.includes("3D Rotating Earth"), "README.md must document 3D Rotating Earth");
+assert.ok(readmeText.includes("./scripts/dots.sh"), "README.md must document dots.sh script");
+assert.ok(readmeText.includes("MIT License"), "README.md must reference MIT License");
 
 // 5. Folder deployment check
 const deployTestDir = path.join(rootDir, "dist");
@@ -274,6 +286,29 @@ async function runBrowserTests() {
     // Legend lock toggle
     await page.click('.legend-type-btn[data-sat-type="starlink"]');
     assert.equal(await page.getAttribute('.legend-type-btn[data-sat-type="starlink"]', "aria-pressed"), "true");
+
+    // 3D Globe pointer drag rotation & keyboard ArrowRight rotation
+    const box = await page.locator("#orbitalCanvas").boundingBox();
+    assert.ok(box && box.width > 100, "Orbital canvas bounding box should be visible");
+    const yawBefore = Number(await page.getAttribute("#orbitalCanvas", "data-rot-yaw"));
+    const pitchBefore = Number(await page.getAttribute("#orbitalCanvas", "data-rot-pitch"));
+
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5 + 120, box.y + box.height * 0.5 + 80, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+
+    const yawAfterDrag = Number(await page.getAttribute("#orbitalCanvas", "data-rot-yaw"));
+    const pitchAfterDrag = Number(await page.getAttribute("#orbitalCanvas", "data-rot-pitch"));
+    assert.ok(yawAfterDrag > yawBefore + 0.3, `Expected drag yaw increase: ${yawBefore} -> ${yawAfterDrag}`);
+    assert.ok(pitchAfterDrag > pitchBefore + 0.2, `Expected drag pitch increase: ${pitchBefore} -> ${pitchAfterDrag}`);
+
+    await page.focus("#orbitalCanvas");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(80);
+    const yawAfterKey = Number(await page.getAttribute("#orbitalCanvas", "data-rot-yaw"));
+    assert.ok(yawAfterKey > yawAfterDrag + 0.05, `Expected ArrowRight yaw increase: ${yawAfterDrag} -> ${yawAfterKey}`);
 
     // Theme toggle switches data-theme
     await page.click("#themeToggle");

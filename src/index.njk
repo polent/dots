@@ -33,6 +33,7 @@ skipLabel: "Skip to orbital simulation"
     <div class="globe-container" id="globeContainer">
       <div class="earth-disc" id="earthDisc">
         <img
+          id="earthImg"
           src="{{ 'assets/images/earth_blue_marble.jpg' | relPath }}"
           alt="High-brightness NASA Blue Marble view of Earth from space showing oceans, continents, and cloud cover"
           class="earth-img"
@@ -42,12 +43,14 @@ skipLabel: "Skip to orbital simulation"
           decoding="async"
           fetchpriority="high"
         >
+        <canvas id="earthGlobeCanvas" class="earth-globe-canvas" aria-hidden="true"></canvas>
       </div>
       <canvas
         id="orbitalCanvas"
         class="orbital-canvas"
+        tabindex="0"
         role="img"
-        aria-label="Animated projection of satellites orbiting Earth as black dots"
+        aria-label="Animated 3D projection of satellites orbiting Earth as black dots. Drag or use arrow keys to rotate the globe."
       ></canvas>
     </div>
 
