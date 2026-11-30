@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -10,11 +11,28 @@ const EARTH_TEXTURE_URLS = [
 const outDir = path.join(process.cwd(), "src", "assets", "images");
 const outFile = path.join(outDir, "earth_blue_marble.jpg");
 
+const WEBP_VARIANTS = [
+  { file: "earth_blue_marble-480.webp", width: 480, height: 240, quality: 74 },
+  { file: "earth_blue_marble-720.webp", width: 720, height: 360, quality: 74 },
+  { file: "earth_blue_marble-768.webp", width: 768, height: 384, quality: 74 },
+  { file: "earth_blue_marble-1024.webp", width: 1024, height: 512, quality: 75 },
+  { file: "earth_blue_marble.webp", width: 1024, height: 512, quality: 75 },
+];
+
 function isValidImageBuffer(buf) {
   if (!buf || buf.length < 1024) return false;
   const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
   const isPng = buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
   return isJpeg || isPng;
+}
+
+function isValidWebpBuffer(buf) {
+  return (
+    Boolean(buf) &&
+    buf.length >= 1024 &&
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  );
 }
 
 function getImageDimensions(buf) {
@@ -146,6 +164,107 @@ function generateFallbackEarthPng(width = 1024, height = 512) {
   ]);
 }
 
+function findImageTool() {
+  for (const cmd of ["magick", "convert", "ffmpeg"]) {
+    try {
+      execFileSync("which", [cmd], { stdio: "ignore" });
+      return cmd;
+    } catch {
+      // Try next command
+    }
+  }
+  return null;
+}
+
+function allVariantsPresent() {
+  if (!fs.existsSync(outFile)) return false;
+  const jpgBuf = fs.readFileSync(outFile);
+  if (!isEquirectangular(jpgBuf) || jpgBuf.length > 120000) return false;
+  for (const v of WEBP_VARIANTS) {
+    const p = path.join(outDir, v.file);
+    if (!fs.existsSync(p) || !isValidWebpBuffer(fs.readFileSync(p))) return false;
+  }
+  return true;
+}
+
+function buildResponsiveVariants(sourcePath) {
+  const tool = findImageTool();
+  if (!tool) {
+    throw new Error("Neither ImageMagick (magick/convert) nor ffmpeg is installed to encode WebP variants.");
+  }
+
+  const tmpSource = `${sourcePath}.src.tmp`;
+  fs.copyFileSync(sourcePath, tmpSource);
+
+  try {
+    for (const v of WEBP_VARIANTS) {
+      const targetPath = path.join(outDir, v.file);
+      if (tool === "magick" || tool === "convert") {
+        execFileSync(tool, [
+          tmpSource,
+          "-resize",
+          `${v.width}x${v.height}!`,
+          "-strip",
+          "-quality",
+          String(v.quality),
+          "-define",
+          "webp:method=6",
+          targetPath,
+        ]);
+      } else {
+        execFileSync("ffmpeg", [
+          "-y",
+          "-loglevel",
+          "error",
+          "-i",
+          tmpSource,
+          "-vf",
+          `scale=${v.width}:${v.height}`,
+          "-c:v",
+          "libwebp",
+          "-quality",
+          String(v.quality),
+          targetPath,
+        ]);
+      }
+      const stat = fs.statSync(targetPath);
+      console.log(`Generated ${v.file} (${v.width}x${v.height}, ${stat.size} bytes)`);
+    }
+
+    // Optimize the 1024x512 JPEG fallback
+    if (tool === "magick" || tool === "convert") {
+      execFileSync(tool, [
+        tmpSource,
+        "-resize",
+        "1024x512!",
+        "-strip",
+        "-interlace",
+        "Plane",
+        "-quality",
+        "78",
+        outFile,
+      ]);
+    } else {
+      execFileSync("ffmpeg", [
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        tmpSource,
+        "-vf",
+        "scale=1024:512",
+        "-q:v",
+        "5",
+        outFile,
+      ]);
+    }
+    const jpgStat = fs.statSync(outFile);
+    console.log(`Optimized earth_blue_marble.jpg (1024x512, ${jpgStat.size} bytes)`);
+  } finally {
+    if (fs.existsSync(tmpSource)) fs.unlinkSync(tmpSource);
+  }
+}
+
 async function downloadTexture(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
@@ -170,33 +289,41 @@ async function downloadTexture(url) {
 
 async function main() {
   fs.mkdirSync(outDir, { recursive: true });
-  if (fs.existsSync(outFile)) {
+
+  if (allVariantsPresent()) {
     const existing = fs.readFileSync(outFile);
-    if (isEquirectangular(existing)) {
-      const dims = getImageDimensions(existing);
-      console.log(`Equirectangular Earth texture already present (${dims.width}x${dims.height}, ${existing.length} bytes): ${outFile}`);
-      return;
-    }
     const dims = getImageDimensions(existing);
     console.log(
-      `Replacing non-equirectangular Earth image (${dims ? `${dims.width}x${dims.height}` : "invalid"}) with 360-degree equirectangular texture.`
+      `Equirectangular Earth assets already present (${dims.width}x${dims.height}, ${existing.length} bytes + ${WEBP_VARIANTS.length} WebP variants): ${outFile}`
     );
+    return;
   }
 
-  for (const url of EARTH_TEXTURE_URLS) {
-    try {
-      const buf = await downloadTexture(url);
-      const dims = getImageDimensions(buf);
-      fs.writeFileSync(outFile, buf);
-      console.log(`Downloaded NASA Blue Marble equirectangular texture (${dims.width}x${dims.height}, ${buf.length} bytes) -> ${outFile}`);
-      return;
-    } catch (err) {
-      console.warn(`Could not download ${url}: ${err.message}`);
+  let hasEquirectSource = fs.existsSync(outFile) && isEquirectangular(fs.readFileSync(outFile));
+
+  if (!hasEquirectSource) {
+    for (const url of EARTH_TEXTURE_URLS) {
+      try {
+        const buf = await downloadTexture(url);
+        const dims = getImageDimensions(buf);
+        fs.writeFileSync(outFile, buf);
+        console.log(
+          `Downloaded NASA Blue Marble equirectangular texture (${dims.width}x${dims.height}, ${buf.length} bytes) -> ${outFile}`
+        );
+        hasEquirectSource = true;
+        break;
+      } catch (err) {
+        console.warn(`Could not download ${url}: ${err.message}`);
+      }
     }
   }
 
-  console.warn("All remote Earth texture downloads failed; generating deterministic 1024x512 equirectangular fallback.");
-  fs.writeFileSync(outFile, generateFallbackEarthPng(1024, 512));
+  if (!hasEquirectSource) {
+    console.warn("All remote Earth texture downloads failed; generating deterministic 1024x512 equirectangular fallback.");
+    fs.writeFileSync(outFile, generateFallbackEarthPng(1024, 512));
+  }
+
+  buildResponsiveVariants(outFile);
 }
 
 main();

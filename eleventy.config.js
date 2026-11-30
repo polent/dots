@@ -45,9 +45,20 @@ function getRelativePrefix(pageUrl) {
 export default function (eleventyConfig) {
   let cssBundle = { code: "", hash: "", hashedFile: "main.min.css", url: "assets/css/main.min.css" };
   let jsBundle = { code: "", hash: "", hashedFile: "main.min.js", url: "assets/js/main.min.js" };
+  let assetHashes = new Map();
+
+  function getAssetHash(cleanTarget) {
+    if (assetHashes.has(cleanTarget)) return assetHashes.get(cleanTarget);
+    const fullPath = path.join("src", cleanTarget);
+    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) return "";
+    const hash = crypto.createHash("sha256").update(fs.readFileSync(fullPath)).digest("hex").slice(0, 10);
+    assetHashes.set(cleanTarget, hash);
+    return hash;
+  }
 
   eleventyConfig.addPassthroughCopy("src/assets/images");
   eleventyConfig.addPassthroughCopy("src/assets/icons");
+  eleventyConfig.addPassthroughCopy({ "src/.htaccess": ".htaccess" });
   eleventyConfig.addPassthroughCopy({ "src/assets/.htaccess": "assets/.htaccess" });
   eleventyConfig.addPassthroughCopy("src/favicon.ico");
   eleventyConfig.addPassthroughCopy("src/apple-touch-icon.png");
@@ -62,6 +73,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addWatchTarget("src/assets/js");
 
   eleventyConfig.on("eleventy.before", () => {
+    assetHashes.clear();
     const cssEntry = path.join("src", "assets", "css", "styles.css");
     const rawCss = fs.readFileSync(cssEntry, "utf8");
     const cssResult = esbuild.transformSync(rawCss, {
@@ -141,6 +153,13 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("relPath", function (targetPath, pageUrl) {
     const cleanTarget = String(targetPath || "").replace(/^\/+/, "");
     return `${getRelativePrefix(pageUrl ?? this.page?.url)}${cleanTarget}`;
+  });
+
+  eleventyConfig.addFilter("assetPath", function (targetPath, pageUrl) {
+    const cleanTarget = String(targetPath || "").replace(/^\/+/, "");
+    const rel = `${getRelativePrefix(pageUrl ?? this.page?.url)}${cleanTarget}`;
+    const hash = getAssetHash(cleanTarget);
+    return hash ? `${rel}?v=${hash}` : rel;
   });
 
   eleventyConfig.addFilter("json", (value) =>

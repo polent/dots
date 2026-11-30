@@ -476,11 +476,11 @@
       var texSource = earthImg;
       if (!isPowerOfTwo(earthImg.naturalWidth) || !isPowerOfTwo(earthImg.naturalHeight)) {
         var potCanvas = document.createElement("canvas");
-        potCanvas.width = 2048;
-        potCanvas.height = 1024;
+        potCanvas.width = 1024;
+        potCanvas.height = 512;
         var potCtx = potCanvas.getContext("2d");
         if (potCtx) {
-          potCtx.drawImage(earthImg, 0, 0, 2048, 1024);
+          potCtx.drawImage(earthImg, 0, 0, 1024, 512);
           texSource = potCanvas;
         }
       }

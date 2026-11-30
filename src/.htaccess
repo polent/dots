@@ -1,0 +1,7 @@
+FileETag MTime Size
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|xml|json|webmanifest)$">
+    Header set Cache-Control "public, max-age=0, must-revalidate"
+  </FilesMatch>
+</IfModule>

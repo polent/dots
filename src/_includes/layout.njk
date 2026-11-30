@@ -11,6 +11,9 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  {% if pageKey == "simulation" %}
+  <link rel="preload" as="image" type="image/webp" href="{{ 'assets/images/earth_blue_marble.webp' | assetPath }}" imagesrcset="{{ 'assets/images/earth_blue_marble-480.webp' | assetPath }} 480w, {{ 'assets/images/earth_blue_marble-720.webp' | assetPath }} 720w, {{ 'assets/images/earth_blue_marble-768.webp' | assetPath }} 768w, {{ 'assets/images/earth_blue_marble-1024.webp' | assetPath }} 1024w" imagesizes="(max-width: 600px) 98vw, 734px" fetchpriority="high">
+  {% endif %}
 
   <!-- Canonical & Language -->
   <link rel="canonical" href="{{ canonicalUrl }}">
@@ -18,15 +21,15 @@
   <link rel="alternate" hreflang="x-default" href="{{ canonicalUrl }}">
 
   <!-- Favicon & App Icon Suite -->
-  <link rel="icon" href="{{ 'favicon.ico' | relPath }}" sizes="48x48">
-  <link rel="icon" type="image/svg+xml" href="{{ 'assets/icons/favicon.svg' | relPath }}">
-  <link rel="icon" type="image/png" sizes="16x16" href="{{ 'assets/icons/favicon-16x16.png' | relPath }}">
-  <link rel="icon" type="image/png" sizes="32x32" href="{{ 'assets/icons/favicon-32x32.png' | relPath }}">
-  <link rel="icon" type="image/png" sizes="48x48" href="{{ 'assets/icons/favicon-48x48.png' | relPath }}">
-  <link rel="icon" type="image/png" sizes="96x96" href="{{ 'assets/icons/favicon-96x96.png' | relPath }}">
-  <link rel="apple-touch-icon" sizes="180x180" href="{{ 'assets/icons/apple-touch-icon.png' | relPath }}">
-  <link rel="apple-touch-icon-precomposed" sizes="180x180" href="{{ 'assets/icons/apple-touch-icon-precomposed.png' | relPath }}">
-  <link rel="mask-icon" href="{{ 'assets/icons/safari-pinned-tab.svg' | relPath }}" color="#111214">
+  <link rel="icon" href="{{ 'favicon.ico' | assetPath }}" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="{{ 'assets/icons/favicon.svg' | assetPath }}">
+  <link rel="icon" type="image/png" sizes="16x16" href="{{ 'assets/icons/favicon-16x16.png' | assetPath }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ 'assets/icons/favicon-32x32.png' | assetPath }}">
+  <link rel="icon" type="image/png" sizes="48x48" href="{{ 'assets/icons/favicon-48x48.png' | assetPath }}">
+  <link rel="icon" type="image/png" sizes="96x96" href="{{ 'assets/icons/favicon-96x96.png' | assetPath }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ 'assets/icons/apple-touch-icon.png' | assetPath }}">
+  <link rel="apple-touch-icon-precomposed" sizes="180x180" href="{{ 'assets/icons/apple-touch-icon-precomposed.png' | assetPath }}">
+  <link rel="mask-icon" href="{{ 'assets/icons/safari-pinned-tab.svg' | assetPath }}" color="#111214">
   <link rel="manifest" href="{{ 'site.webmanifest' | relPath }}">
   <link rel="author" href="{{ 'humans.txt' | relPath }}">
   <link rel="ard" href="{{ 'ard.json' | relPath }}" type="application/json">

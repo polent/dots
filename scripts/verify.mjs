@@ -47,9 +47,49 @@ for (const [name, html] of [
   assert.match(html, /src="(?:\.\.\/)?assets\/js\/main\.[a-f0-9]{10}\.min\.js"/, `${name} missing hashed JS bundle`);
 }
 
-assert.ok(readSiteFile("assets/.htaccess").includes("max-age=31536000"), "Missing Cache-Control in assets/.htaccess");
+const rootHtaccess = readSiteFile(".htaccess");
+assert.ok(rootHtaccess.includes("FileETag MTime Size"), "Missing FileETag in root .htaccess");
+assert.ok(rootHtaccess.includes("must-revalidate"), "Missing HTML revalidation Cache-Control in root .htaccess");
+const assetsHtaccess = readSiteFile("assets/.htaccess");
+assert.ok(assetsHtaccess.includes("FileETag MTime Size"), "Missing FileETag in assets/.htaccess");
+assert.ok(assetsHtaccess.includes("max-age=31536000"), "Missing Cache-Control in assets/.htaccess");
+assert.ok(assetsHtaccess.includes("webp"), "Missing webp in assets/.htaccess Cache-Control");
 const earthTexPath = path.join(siteDir, "assets", "images", "earth_blue_marble.jpg");
-assert.ok(fs.existsSync(earthTexPath), "Missing Earth texture in _site");
+assert.ok(fs.existsSync(earthTexPath), "Missing Earth JPEG fallback in _site");
+assert.ok(fs.statSync(earthTexPath).size <= 120000, `Earth JPEG exceeds 120 KB budget: ${fs.statSync(earthTexPath).size}`);
+for (const [file, maxBytes] of [
+  ["earth_blue_marble.webp", 55000],
+  ["earth_blue_marble-480.webp", 20000],
+  ["earth_blue_marble-720.webp", 28000],
+  ["earth_blue_marble-768.webp", 32000],
+  ["earth_blue_marble-1024.webp", 55000],
+]) {
+  const full = path.join(siteDir, "assets", "images", file);
+  assert.ok(fs.existsSync(full), `Missing responsive WebP asset in _site: ${file}`);
+  const size = fs.statSync(full).size;
+  assert.ok(size <= maxBytes, `${file} exceeds ${maxBytes} byte budget (${size} bytes)`);
+  assert.match(indexHtml, new RegExp(`${file.replace(".", "\\.")}\\?v=[a-f0-9]{10}`), `Missing cache-busting hash for ${file}`);
+}
+assert.ok(
+  indexHtml.includes('rel="preload" as="image" type="image/webp"') &&
+    indexHtml.includes("imagesrcset=") &&
+    indexHtml.includes("imagesizes="),
+  "index.html missing responsive WebP LCP preload"
+);
+assert.match(
+  indexHtml,
+  /earth_blue_marble-720\.webp\?v=[a-f0-9]{10} 720w/,
+  "index.html #earthImg missing hashed 720w srcset"
+);
+assert.ok(
+  indexHtml.includes('sizes="(max-width: 600px) 98vw, 734px"'),
+  "index.html #earthImg missing responsive sizes"
+);
+assert.match(
+  compatDisclaimerHtml,
+  /\.\.\/assets\/icons\/favicon-32x32\.png\?v=[a-f0-9]{10}/,
+  "why-this-matters/disclaimer.html missing relative hashed icon path"
+);
 (function assertEquirectangularEarth(filePath) {
   const buf = fs.readFileSync(filePath);
   let dims = null;
@@ -261,6 +301,7 @@ async function runBrowserTests() {
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".jpg": "image/jpeg",
+    ".webp": "image/webp",
     ".png": "image/png",
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
