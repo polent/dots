@@ -418,12 +418,18 @@ async function runBrowserTests() {
     const themeAfterSecond = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
     assert.notEqual(themeAfterFirst, themeAfterSecond);
 
-    // Speed presets & readout update
-    await page.click('.speed-preset-btn[data-speed="10"]');
-    assert.equal(await page.textContent("#speedReadout"), "10x");
-    assert.equal(await page.getAttribute('.speed-preset-btn[data-speed="10"]', "aria-pressed"), "true");
-    await page.click('.speed-preset-btn[data-speed="1"]');
-    assert.equal(await page.textContent("#speedReadout"), "1x");
+    // Speed presets (slower and faster) & readout update
+    for (const [dataSpeed, expectedLabel] of [
+      ["0.01", "0.01x"],
+      ["0.02", "0.02x"],
+      ["0.1", "0.1x"],
+      ["10", "10x"],
+      ["1", "1x"],
+    ]) {
+      await page.click(`.speed-preset-btn[data-speed="${dataSpeed}"]`);
+      assert.equal(await page.textContent("#speedReadout"), expectedLabel);
+      assert.equal(await page.getAttribute(`.speed-preset-btn[data-speed="${dataSpeed}"]`, "aria-pressed"), "true");
+    }
 
     // Early-year (2018) cascade starts slowly rather than completing immediately
     await page.click('.milestone-btn[data-year="2018"]');
@@ -453,11 +459,14 @@ async function runBrowserTests() {
       null,
       { timeout: 5000 }
     );
+    assert.equal(await page.isVisible("#kesslerEndCard"), false);
+    await page.click('.speed-preset-btn[data-speed="50"]');
     await page.waitForSelector("#kesslerEndCard:not([hidden])", { timeout: 10000 });
     assert.equal(await page.textContent("#kesslerEndTitle"), "The Sky Is Closed.");
     const endStats = await page.textContent("#kesslerEndStats");
     assert.ok(endStats && endStats.includes("0 active satellites"), `Unexpected end stats: ${endStats}`);
     await page.click("#kesslerResetBtn");
+    await page.click('.speed-preset-btn[data-speed="1"]');
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
     assert.equal(await page.getAttribute("#kesslerBtn", "aria-pressed"), "false");
     assert.equal(await page.textContent("#kesslerBtnLabel"), "Kessler Syndrome");

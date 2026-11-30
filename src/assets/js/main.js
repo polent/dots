@@ -332,14 +332,12 @@
   // Performance guard state for Kessler cascade
   var maxCascadeDraw = MAX_CASCADE_DEBRIS;
   var avgFrameMs = 16.7;
-  var slowFrameStreak = 0;
   var needsFrozenDraw = true;
   var hasActiveFlashes = false;
 
   function resetPerfGuard() {
     maxCascadeDraw = MAX_CASCADE_DEBRIS;
     avgFrameMs = 16.7;
-    slowFrameStreak = 0;
     needsFrozenDraw = true;
   }
 
@@ -641,13 +639,17 @@
     var n0 = Math.round(400 + safeBase * 1.35);
     var lossPerImpact = safeBase <= 1000 ? 2 : safeBase <= 20000 ? 4 : safeBase <= 60000 ? 8 : 22;
     var totalHits = safeBase / lossPerImpact;
-    var debrisPerImpact = Math.max(15, Math.round((n0 * 9.0) / totalHits));
-    var densityFactor = Math.pow(safeBase / 400, 0.42);
-    var initialRatePerYear = (totalHits / 340) * densityFactor;
+    var growthRatio = 2.4;
+    var debrisPerImpact = Math.max(8, Math.round((n0 * growthRatio) / totalHits) + lossPerImpact);
+    var microDebrisPerImpact = Math.max(45, Math.round((n0 * 27.0) / totalHits));
+    var durationScale = Math.pow(safeBase / 400, 0.12);
+    var targetSimYears = 5.0 * durationScale;
+    var initialRatePerYear = totalHits / ((1 + growthRatio) * targetSimYears);
     var kEff = initialRatePerYear / (n0 * n0);
     return {
       lossPerImpact: lossPerImpact,
       debrisPerImpact: debrisPerImpact,
+      microDebrisPerImpact: microDebrisPerImpact,
       kEff: kEff,
     };
   }
@@ -716,12 +718,41 @@
     );
   }
 
+  function sliderValueToSpeed(sliderVal) {
+    var v = clamp(Math.round(Number(sliderVal) || 0), -100, 100);
+    if (v > 1) return v;
+    if (v < -1) return 1 / Math.abs(v);
+    return 1;
+  }
+
+  function speedToSliderValue(speed) {
+    if (speed > 1) return clamp(Math.round(speed), 1, 100);
+    if (speed < 1) return -clamp(Math.round(1 / speed), 2, 100);
+    return 0;
+  }
+
+  function formatSpeed(speed) {
+    if (speed >= 1) return Math.round(speed) + "x";
+    var inv = Math.round(1 / speed);
+    if (inv === 10) return "0.1x";
+    if (inv === 50) return "0.02x";
+    if (inv === 100) return "0.01x";
+    return Number(speed.toFixed(2)) + "x";
+  }
+
   function setSpeed(val) {
-    state.speed = clamp(Math.round(val), 1, 100);
-    var speedText = state.speed + "x";
+    var num = Number(val);
+    if (!num || num <= 0) num = 1;
+    if (num >= 1) {
+      state.speed = clamp(Math.round(num), 1, 100);
+    } else {
+      var divisor = clamp(Math.round(1 / num), 2, 100);
+      state.speed = 1 / divisor;
+    }
+    var speedText = formatSpeed(state.speed);
     if (speedSlider) {
-      speedSlider.value = String(state.speed);
-      speedSlider.setAttribute("aria-valuenow", String(state.speed));
+      speedSlider.value = String(speedToSliderValue(state.speed));
+      speedSlider.setAttribute("aria-valuenow", String(Number(state.speed.toFixed(3))));
       speedSlider.setAttribute("aria-valuetext", speedText);
     }
     if (speedReadout) {
@@ -729,17 +760,15 @@
     }
     for (var s = 0; s < speedPresetBtns.length; s++) {
       var pBtn = speedPresetBtns[s];
-      pBtn.setAttribute(
-        "aria-pressed",
-        Number(pBtn.getAttribute("data-speed")) === state.speed ? "true" : "false"
-      );
+      var pSpeed = Number(pBtn.getAttribute("data-speed"));
+      pBtn.setAttribute("aria-pressed", Math.abs(pSpeed - state.speed) < 0.0001 ? "true" : "false");
     }
   }
 
   function formatElapsed(yrs) {
-    if (yrs < 1) {
-      return Math.round(yrs * 12) + " mo";
-    }
+    if (yrs <= 0) return "0 mo";
+    if (yrs < 1 / 12) return Math.max(1, Math.round(yrs * 365)) + " d";
+    if (yrs < 1) return Math.round(yrs * 12) + " mo";
     return yrs.toFixed(1) + " yrs";
   }
 
@@ -930,7 +959,7 @@
 
   function renderFrame(dt) {
     var cascadeComplete = state.kesslerActive && state.activeSatellites <= 0;
-    var speedScale = 1 + (state.speed - 1) * 0.04;
+    var speedScale = state.speed < 1 ? state.speed : 1 + (state.speed - 1) * 0.04;
 
     if (!cascadeComplete) {
       if (state.playing || !prefersReducedMotion || state.kesslerActive) {
@@ -968,7 +997,7 @@
           var satsLost = Math.min(state.activeSatellites, batch * params.lossPerImpact);
           state.activeSatellites -= satsLost;
           state.trackableDebris += batch * params.debrisPerImpact;
-          state.cascadeDebrisAdded += batch * params.debrisPerImpact * 3;
+          state.cascadeDebrisAdded += batch * params.microDebrisPerImpact;
 
           var visualBursts = Math.min(8, batch);
           for (var v = 0; v < visualBursts; v++) {
@@ -1233,19 +1262,8 @@
 
     if (state.kesslerActive && state.activeSatellites > 0 && frameMs > 0 && frameMs < 200) {
       avgFrameMs = avgFrameMs * 0.8 + frameMs * 0.2;
-      if (frameMs > 38) {
-        slowFrameStreak++;
-      } else if (slowFrameStreak > 0) {
-        slowFrameStreak--;
-      }
-      if (avgFrameMs > 24) {
-        maxCascadeDraw = Math.max(600, Math.round(maxCascadeDraw * 0.8));
-      }
-      if (slowFrameStreak >= 5 || avgFrameMs > 40) {
-        state.activeSatellites = 0;
-        state.stoppedEarly = true;
-        needsFrozenDraw = true;
-        updateUI();
+      if (avgFrameMs > 28) {
+        maxCascadeDraw = Math.max(600, Math.round(maxCascadeDraw * 0.85));
       }
     }
 
@@ -1278,7 +1296,7 @@
 
   if (speedSlider) {
     speedSlider.addEventListener("input", function () {
-      setSpeed(parseInt(speedSlider.value, 10));
+      setSpeed(sliderValueToSpeed(parseInt(speedSlider.value, 10)));
     });
   }
 
@@ -1312,7 +1330,7 @@
     state.collisionEvents = 1;
     state.activeSatellites = Math.max(0, state.activeSatellites - params.lossPerImpact);
     state.trackableDebris += params.debrisPerImpact;
-    state.cascadeDebrisAdded += params.debrisPerImpact * 3;
+    state.cascadeDebrisAdded += params.microDebrisPerImpact;
     spawnRandomImpact();
     updateUI();
   }

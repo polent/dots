@@ -863,12 +863,13 @@ input:focus-visible {
   font-size: 0.75rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  min-width: 38px;
+  min-width: 44px;
   color: var(--text-primary);
 }
 
 .speed-presets {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
 }
