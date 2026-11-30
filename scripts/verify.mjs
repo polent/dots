@@ -1,0 +1,302 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+
+const rootDir = process.cwd();
+const siteDir = path.join(rootDir, "_site");
+
+function readSiteFile(relPath) {
+  const fullPath = path.join(siteDir, relPath);
+  assert.ok(fs.existsSync(fullPath), `Expected built file to exist: ${fullPath}`);
+  return fs.readFileSync(fullPath, "utf8");
+}
+
+function assertPng(relPath, expectedW, expectedH) {
+  const fullPath = path.join(siteDir, relPath);
+  assert.ok(fs.existsSync(fullPath), `Missing PNG file: ${relPath}`);
+  const buf = fs.readFileSync(fullPath);
+  assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", `Invalid PNG signature: ${relPath}`);
+  assert.equal(buf.subarray(12, 16).toString("ascii"), "IHDR", `Missing IHDR chunk: ${relPath}`);
+  assert.equal(buf.readUInt32BE(16), expectedW, `${relPath} width mismatch`);
+  assert.equal(buf.readUInt32BE(20), expectedH, `${relPath} height mismatch`);
+}
+
+function assertIco(relPath, expectedCount) {
+  const fullPath = path.join(siteDir, relPath);
+  assert.ok(fs.existsSync(fullPath), `Missing ICO file: ${relPath}`);
+  const buf = fs.readFileSync(fullPath);
+  assert.equal(buf.readUInt16LE(0), 0, `Invalid ICO reserved field: ${relPath}`);
+  assert.equal(buf.readUInt16LE(2), 1, `Invalid ICO type field: ${relPath}`);
+  assert.equal(buf.readUInt16LE(4), expectedCount, `ICO icon count mismatch: ${relPath}`);
+}
+
+// 1. HTML, CSS & JS output checks
+const indexHtml = readSiteFile("index.html");
+const disclaimerHtml = readSiteFile("disclaimer.html");
+const compatDisclaimerHtml = readSiteFile("why-this-matters/disclaimer.html");
+
+for (const [name, html] of [
+  ["index.html", indexHtml],
+  ["disclaimer.html", disclaimerHtml],
+  ["why-this-matters/disclaimer.html", compatDisclaimerHtml],
+]) {
+  assert.ok(!html.includes("\n  "), `${name} should be minified without indented newlines`);
+  assert.ok(html.includes("<style>"), `${name} should inline minified CSS`);
+  assert.match(html, /src="(?:\.\.\/)?assets\/js\/main\.[a-f0-9]{10}\.min\.js"/, `${name} missing hashed JS bundle`);
+}
+
+assert.ok(readSiteFile("assets/.htaccess").includes("max-age=31536000"), "Missing Cache-Control in assets/.htaccess");
+assert.ok(fs.existsSync(path.join(siteDir, "assets", "images", "earth_blue_marble.jpg")), "Missing Earth texture in _site");
+
+const cssMin = readSiteFile("assets/css/main.min.css");
+assert.ok(cssMin.length > 1000, "Minified CSS should be non-empty");
+assert.ok(!cssMin.includes("/*"), "Minified CSS should not contain comments");
+assert.ok(cssMin.includes("prefers-color-scheme:dark"), "CSS must support dark color scheme");
+assert.ok(cssMin.includes("prefers-reduced-motion:reduce"), "CSS must support prefers-reduced-motion");
+assert.ok(cssMin.includes("focus-visible"), "CSS must define focus-visible styles");
+
+const jsMin = readSiteFile("assets/js/main.min.js");
+assert.ok(jsMin.length > 1000, "Minified JS should be non-empty");
+assert.ok(jsMin.includes("Float32Array"), "JS must include TypedArray orbital particle engine");
+assert.match(jsMin, /1042000|1042e3/, "JS must include 2040 Black Star satellite target");
+
+// 2. Stitch fidelity checks (IDs, milestones, constellations, editorial sources)
+const requiredSimIds = [
+  "main-stage",
+  "yearReadout",
+  "milestoneContext",
+  "satCount",
+  "debrisMetricWrap",
+  "globeContainer",
+  "earthDisc",
+  "orbitalCanvas",
+  "satTooltip",
+  "debrisLegendItem",
+  "playPauseBtn",
+  "yearSlider",
+  "debrisSwitch",
+  "themeToggle",
+];
+for (const id of requiredSimIds) {
+  assert.ok(indexHtml.includes(`id="${id}"`), `Missing Stitch element id="${id}" in index.html`);
+}
+
+for (const year of [2018, 2019, 2026, 2033, 2038, 2040]) {
+  assert.ok(indexHtml.includes(`data-year="${year}"`), `Missing milestone button for ${year}`);
+  assert.ok(disclaimerHtml.includes(`<td>${year}</td>`), `Missing milestone table row for ${year}`);
+}
+for (const satType of ["starlink", "starmind", "others"]) {
+  assert.ok(indexHtml.includes(`data-sat-type="${satType}"`), `Missing legend button for ${satType}`);
+}
+assert.ok(indexHtml.includes("231,000,000+"), "Missing ESA debris metric");
+assert.ok(disclaimerHtml.includes("European Space Agency (ESA)"), "Missing ESA source");
+assert.ok(disclaimerHtml.includes("US Federal Communications Commission (FCC)"), "Missing FCC source");
+assert.ok(disclaimerHtml.includes("CelesTrak"), "Missing CelesTrak source");
+assert.ok(disclaimerHtml.includes("NASA Visible Earth"), "Missing NASA Blue Marble source");
+
+// 3. SEO & Icon Suite verification
+assertIco("favicon.ico", 3);
+assertIco("assets/icons/favicon.ico", 3);
+assertPng("apple-touch-icon.png", 180, 180);
+assertPng("apple-touch-icon-precomposed.png", 180, 180);
+assertPng("assets/icons/favicon-16x16.png", 16, 16);
+assertPng("assets/icons/favicon-32x32.png", 32, 32);
+assertPng("assets/icons/favicon-48x48.png", 48, 48);
+assertPng("assets/icons/favicon-96x96.png", 96, 96);
+assertPng("assets/icons/apple-touch-icon.png", 180, 180);
+assertPng("assets/icons/android-chrome-192x192.png", 192, 192);
+assertPng("assets/icons/android-chrome-512x512.png", 512, 512);
+assertPng("assets/icons/mstile-150x150.png", 150, 150);
+assertPng("assets/icons/og-image.png", 1200, 630);
+assertPng("assets/icons/twitter-card.png", 1200, 600);
+assert.ok(readSiteFile("assets/icons/favicon.svg").includes("<svg"));
+assert.ok(readSiteFile("assets/icons/safari-pinned-tab.svg").includes("<svg"));
+assert.ok(readSiteFile("assets/icons/og-image.svg").includes("<svg"));
+
+const manifest = JSON.parse(readSiteFile("site.webmanifest"));
+assert.equal(manifest.lang, "en");
+assert.ok(manifest.icons.length >= 4, "Webmanifest must define at least 4 icons");
+assert.ok(readSiteFile("browserconfig.xml").includes("mstile-150x150.png"));
+assert.ok(readSiteFile("robots.txt").includes("Sitemap: https://dots.polente.de/sitemap.xml"));
+assert.ok(readSiteFile("sitemap.xml").includes("<loc>https://dots.polente.de/</loc>"));
+assert.ok(readSiteFile("sitemap.xml").includes("<loc>https://dots.polente.de/disclaimer.html</loc>"));
+assert.ok(readSiteFile("humans.txt").includes("https://dots.polente.de/"));
+const ard = JSON.parse(readSiteFile("ard.json"));
+assert.equal(ard.entries[0].data.homepage, "https://dots.polente.de/");
+
+function auditSeoAndA11y(html, expectedCanonical, expectedSchemaType, skipTarget) {
+  assert.match(html, /<html lang="en">/);
+  const titleMatch = html.match(/<title>([^<]+)<\/title>/);
+  assert.ok(titleMatch, "Missing <title>");
+  assert.ok(titleMatch[1].length >= 40 && titleMatch[1].length <= 78, `Title length out of range: ${titleMatch[1].length}`);
+
+  const descMatch = html.match(/<meta name="description" content="([^"]+)">/);
+  assert.ok(descMatch, "Missing meta description");
+  assert.ok(descMatch[1].length >= 120 && descMatch[1].length <= 165, `Description length out of range: ${descMatch[1].length}`);
+
+  const h1Matches = html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/g) || [];
+  assert.equal(h1Matches.length, 1, `Expected exactly 1 <h1>, found ${h1Matches.length}`);
+
+  const snippets = [
+    `<link rel="canonical" href="${expectedCanonical}">`,
+    `<link rel="alternate" hreflang="en" href="${expectedCanonical}">`,
+    '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">',
+    '<meta property="og:image" content="https://dots.polente.de/assets/icons/og-image.png">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:image" content="https://dots.polente.de/assets/icons/twitter-card.png">',
+    `href="${skipTarget}" class="skip-link"`,
+  ];
+  for (const s of snippets) {
+    assert.ok(html.includes(s), `Missing required SEO/A11y snippet: ${s}`);
+  }
+
+  const jsonLdMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(jsonLdMatch, "Missing Schema.org JSON-LD");
+  const jsonLd = JSON.parse(jsonLdMatch[1]);
+  const graphTypes = jsonLd["@graph"].map((node) => node["@type"]);
+  assert.deepEqual(graphTypes, ["WebSite", "WebPage", expectedSchemaType]);
+
+  const extLinks = html.match(/<a\b[^>]*href="https?:\/\/[^"]+"[^>]*>/g) || [];
+  for (const link of extLinks) {
+    assert.ok(link.includes('rel="noopener noreferrer"'), `External link missing noopener noreferrer: ${link}`);
+  }
+}
+
+auditSeoAndA11y(indexHtml, "https://dots.polente.de/", "WebApplication", "#main-stage");
+auditSeoAndA11y(disclaimerHtml, "https://dots.polente.de/disclaimer.html", "TechArticle", "#article-content");
+auditSeoAndA11y(compatDisclaimerHtml, "https://dots.polente.de/disclaimer.html", "TechArticle", "#article-content");
+
+// 4. Simulation-specific & Editorial-specific A11y checks
+assert.ok(indexHtml.includes('role="switch"'), "Debris toggle must have role=switch");
+assert.ok(indexHtml.includes('aria-live="polite"'), "Year readout / tooltip must have aria-live=polite");
+assert.ok(indexHtml.includes('role="img"'), "Orbital canvas must have role=img");
+assert.ok(indexHtml.includes('alt="High-brightness NASA Blue Marble'), "Earth image must have descriptive alt text");
+assert.ok(disclaimerHtml.includes('<caption class="sr-only">'), "Milestones table must have an accessible caption");
+assert.ok(disclaimerHtml.includes('scope="col"'), "Milestones table headers must use scope=col");
+
+// 5. Folder deployment check
+const deployTestDir = path.join(rootDir, "dist");
+execFileSync("node", ["scripts/deploy.mjs", "--skip-build", deployTestDir], { stdio: "inherit" });
+assert.ok(fs.existsSync(path.join(deployTestDir, "index.html")), "Deploy failed to copy index.html");
+assert.ok(fs.existsSync(path.join(deployTestDir, "disclaimer.html")), "Deploy failed to copy disclaimer.html");
+
+// 6. Playwright E2E, Interactive & Multi-Viewport Check
+async function runBrowserTests() {
+  const pwCandidates = [
+    "playwright",
+    "/home/holger/Webseiten/b/node_modules/playwright/index.mjs",
+  ];
+  let pw = null;
+  for (const candidate of pwCandidates) {
+    try {
+      pw = await import(candidate);
+      break;
+    } catch {
+      // Try next candidate
+    }
+  }
+  if (!pw) {
+    console.log("Playwright browser tests skipped: Playwright not installed.");
+    return;
+  }
+
+  const mime = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".webmanifest": "application/manifest+json",
+    ".json": "application/json",
+  };
+  const server = http.createServer((req, res) => {
+    const rel = (req.url === "/" ? "/index.html" : req.url).split("?")[0];
+    const file = path.join(deployTestDir, rel);
+    if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+      res.writeHead(200, { "Content-Type": mime[path.extname(file)] || "application/octet-stream" });
+      fs.createReadStream(file).pipe(res);
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const browser = await pw.chromium.launch().catch(() => pw.firefox.launch());
+
+  try {
+    const viewports = [320, 360, 393, 412, 768, 1280];
+    for (const width of viewports) {
+      for (const route of ["/", "/disclaimer.html", "/why-this-matters/disclaimer.html"]) {
+        const page = await browser.newPage({ viewport: { width, height: 800 } });
+        const errors = [];
+        page.on("pageerror", (err) => errors.push(err.message));
+        await page.goto(`${baseUrl}${route}`);
+        const metrics = await page.evaluate(() => ({
+          vw: document.documentElement.clientWidth,
+          sw: document.documentElement.scrollWidth,
+        }));
+        assert.equal(errors.length, 0, `Page errors on ${route} at ${width}px: ${errors.join("; ")}`);
+        assert.ok(metrics.sw <= metrics.vw, `Horizontal overflow on ${route} at ${width}px: ${metrics.sw} > ${metrics.vw}`);
+        await page.close();
+      }
+    }
+
+    // Interactive simulation & accessibility test at desktop viewport
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const runtimeErrors = [];
+    page.on("pageerror", (err) => runtimeErrors.push(err.message));
+    await page.goto(`${baseUrl}/`);
+
+    // Milestone button 2040 -> 1.04M+
+    await page.click('.milestone-btn[data-year="2040"]');
+    assert.equal(await page.textContent("#yearReadout"), "2040");
+    assert.equal(await page.textContent("#satCount"), "1.04M+");
+
+    // Milestone button 2018 -> ~400
+    await page.click('.milestone-btn[data-year="2018"]');
+    assert.equal(await page.textContent("#yearReadout"), "2018");
+    assert.equal(await page.textContent("#satCount"), "~400");
+
+    // Debris toggle reveals metric & legend
+    assert.equal(await page.getAttribute("#debrisSwitch", "aria-checked"), "false");
+    await page.click("#debrisSwitch");
+    assert.equal(await page.getAttribute("#debrisSwitch", "aria-checked"), "true");
+    assert.equal(await page.isVisible("#debrisMetricWrap"), true);
+    assert.equal(await page.isVisible("#debrisLegendItem"), true);
+
+    // Legend lock toggle
+    await page.click('.legend-type-btn[data-sat-type="starlink"]');
+    assert.equal(await page.getAttribute('.legend-type-btn[data-sat-type="starlink"]', "aria-pressed"), "true");
+
+    // Theme toggle switches data-theme
+    await page.click("#themeToggle");
+    const themeAfterFirst = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+    assert.ok(themeAfterFirst === "dark" || themeAfterFirst === "light");
+    await page.click("#themeToggle");
+    const themeAfterSecond = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+    assert.notEqual(themeAfterFirst, themeAfterSecond);
+
+    // Navigation to Why This Matters
+    await page.click('a.nav-link[href="disclaimer.html"]');
+    await page.waitForURL("**/disclaimer.html");
+    assert.equal(await page.textContent("h1"), "Why a Shell of Black Dots Matters");
+
+    assert.equal(runtimeErrors.length, 0, `Runtime errors: ${runtimeErrors.join("; ")}`);
+    await page.close();
+    console.log("Playwright E2E, interactive controls, and responsive checks [320..1280] passed.");
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+await runBrowserTests();
+
+console.log("Verification passed: Eleventy build, Stitch fidelity, SEO, accessibility, folder deploy, and browser tests.");

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ pageTitle }}</title>
+  <meta name="description" content="{{ pageDescription }}">
+  <meta name="keywords" content="{{ site.keywords }}">
+  <meta name="author" content="{{ site.author }}">
+  <meta name="generator" content="Eleventy v3 &amp; esbuild">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+
+  <!-- Canonical & Language -->
+  <link rel="canonical" href="{{ canonicalUrl }}">
+  <link rel="alternate" hreflang="en" href="{{ canonicalUrl }}">
+  <link rel="alternate" hreflang="x-default" href="{{ canonicalUrl }}">
+
+  <!-- Favicon & App Icon Suite -->
+  <link rel="icon" href="{{ 'favicon.ico' | relPath }}" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="{{ 'assets/icons/favicon.svg' | relPath }}">
+  <link rel="icon" type="image/png" sizes="16x16" href="{{ 'assets/icons/favicon-16x16.png' | relPath }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ 'assets/icons/favicon-32x32.png' | relPath }}">
+  <link rel="icon" type="image/png" sizes="48x48" href="{{ 'assets/icons/favicon-48x48.png' | relPath }}">
+  <link rel="icon" type="image/png" sizes="96x96" href="{{ 'assets/icons/favicon-96x96.png' | relPath }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ 'assets/icons/apple-touch-icon.png' | relPath }}">
+  <link rel="apple-touch-icon-precomposed" sizes="180x180" href="{{ 'assets/icons/apple-touch-icon-precomposed.png' | relPath }}">
+  <link rel="mask-icon" href="{{ 'assets/icons/safari-pinned-tab.svg' | relPath }}" color="#111214">
+  <link rel="manifest" href="{{ 'site.webmanifest' | relPath }}">
+  <link rel="author" href="{{ 'humans.txt' | relPath }}">
+  <link rel="ard" href="{{ 'ard.json' | relPath }}" type="application/json">
+
+  <!-- Theme & Platform Meta -->
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d0f12" media="(prefers-color-scheme: dark)">
+  <meta name="application-name" content="{{ site.name }}">
+  <meta name="msapplication-TileColor" content="#f7f7f5">
+  <meta name="msapplication-TileImage" content="{{ 'assets/icons/mstile-150x150.png' | relPath }}">
+  <meta name="msapplication-config" content="{{ 'browserconfig.xml' | relPath }}">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="{{ ogType | default('website') }}">
+  <meta property="og:site_name" content="{{ site.siteName }}">
+  <meta property="og:title" content="{{ ogTitle | default(pageTitle) }}">
+  <meta property="og:description" content="{{ ogDescription | default(pageDescription) }}">
+  <meta property="og:url" content="{{ canonicalUrl }}">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:image" content="{{ site.ogImage }}">
+  <meta property="og:image:secure_url" content="{{ site.ogImage }}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{ site.imageAlt }}">
+
+  <!-- Twitter / X Cards -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ ogTitle | default(pageTitle) }}">
+  <meta name="twitter:description" content="{{ ogDescription | default(pageDescription) }}">
+  <meta name="twitter:url" content="{{ canonicalUrl }}">
+  <meta name="twitter:image" content="{{ site.twitterImage }}">
+  <meta name="twitter:image:alt" content="{{ site.imageAlt }}">
+
+  <!-- Structured Data (Schema.org JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://dots.polente.de/#website",
+        "url": "https://dots.polente.de/",
+        "name": "{{ site.name }}",
+        "description": "{{ site.subtitle }}",
+        "inLanguage": "en-US"
+      },
+      {
+        "@type": "WebPage",
+        "@id": "{{ canonicalUrl }}#webpage",
+        "url": "{{ canonicalUrl }}",
+        "name": "{{ pageTitle }}",
+        "description": "{{ pageDescription }}",
+        "isPartOf": { "@id": "https://dots.polente.de/#website" },
+        "primaryImageOfPage": {
+          "@type": "ImageObject",
+          "url": "{{ site.ogImage }}",
+          "width": 1200,
+          "height": 630
+        },
+        "inLanguage": "en-US"
+      },
+      {% if pageKey == "simulation" %}
+      {
+        "@type": "WebApplication",
+        "@id": "https://dots.polente.de/#webapp",
+        "name": "{{ site.name }}",
+        "url": "https://dots.polente.de/",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Web",
+        "browserRequirements": "Requires JavaScript and HTML5 Canvas",
+        "inLanguage": "en-US",
+        "description": "{{ pageDescription }}",
+        "image": "{{ site.ogImage }}",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        }
+      }
+      {% else %}
+      {
+        "@type": "TechArticle",
+        "@id": "https://dots.polente.de/disclaimer.html#article",
+        "headline": "Why a Shell of Black Dots Matters",
+        "url": "https://dots.polente.de/disclaimer.html",
+        "description": "{{ pageDescription }}",
+        "inLanguage": "en-US",
+        "author": {
+          "@type": "Person",
+          "name": "{{ site.author }}"
+        },
+        "image": "{{ site.ogImage }}"
+      }
+      {% endif %}
+    ]
+  }
+  </script>
+
+  <script>(function(){try{var t=localStorage.getItem('dots-theme');if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+  <style>{% inlineCss %}</style>
+</head>
+<body>
+  <a href="{{ skipHref | default('#main-stage') }}" class="skip-link">{{ skipLabel | default('Skip to orbital simulation') }}</a>
+  {% include "header.njk" %}
+  {{ content | safe }}
+  {% include "footer.njk" %}
+  <script src="{% jsAssetUrl %}" defer></script>
+</body>
+</html>

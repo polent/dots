@@ -1,0 +1,21 @@
+{
+  "name": "dots-polente-de",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "dots.polente.de — Interactive orbital simulation tracking how planned satellite megaconstellations turn our sky into a shell of black dots (2018–2040), built with Eleventy and esbuild.",
+  "type": "module",
+  "scripts": {
+    "prebuild": "node scripts/fetch-earth.mjs && node scripts/generate-icons.mjs",
+    "build": "eleventy",
+    "dev": "npm run prebuild && eleventy --serve",
+    "start": "bash scripts/dots.sh local",
+    "deploy": "node scripts/deploy.mjs",
+    "test": "npm run build && node scripts/verify.mjs",
+    "clean": "rm -rf _site dist"
+  },
+  "devDependencies": {
+    "@11ty/eleventy": "^3.0.0",
+    "esbuild": "^0.25.0"
+  }
+}

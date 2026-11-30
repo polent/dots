@@ -1,0 +1,10 @@
+/* TEAM */
+Author: Holger Hellinger
+Site: https://dots.polente.de/
+Imprint: https://polente.de/impressum
+
+/* SITE */
+Last update: 2026-11-30
+Language: English
+Standards: HTML5, CSS3, ES2020, WCAG 2.1 AA
+Generator: Eleventy v3 & esbuild

@@ -1,0 +1,83 @@
+<main id="article-content" class="editorial-main">
+  <article class="editorial-article">
+    <p class="editorial-kicker">Context, Methodology &amp; Primary Sources</p>
+    <h1 class="editorial-h1">Why a Shell of Black Dots Matters</h1>
+    <p class="editorial-lead">
+      In 2018, roughly 400 large satellites occupied low-Earth orbit. Under current commercial filings and US FCC authorizations, more than one million spacecraft could encircle the planet by 2040—fundamentally altering Earth&#39;s orbital environment, astronomy, and upper atmosphere.
+    </p>
+
+    <section class="editorial-section">
+      <h2>From Sparse Orbits to a &#34;Black Star&#34;</h2>
+      <p>
+        For the first sixty years of the space age, low-Earth orbit (LEO) remained relatively sparse. Even as launch cadence accelerated in the late 2010s, fewer than 5,000 active satellites orbited Earth in total, most of them in higher medium or geostationary orbits.
+      </p>
+      <p>
+        That baseline changed in May 2019 with the first 60 Starlink prototypes. By early 2026, more than 11,000 active Starlink satellites—joined by rival networks from Amazon, Eutelsat OneWeb, and Chinese operators—had already reshaped night-sky observations. Yet the largest surge lies ahead: SpaceX&#39;s authorized Starmind constellation envisions up to 1,000,000 satellites with 75-metre wingspans beginning deployment by November 2033.
+      </p>
+    </section>
+
+    <section class="editorial-section">
+      <h2>Key Milestones Modeled</h2>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <caption class="sr-only">Historical and projected low-Earth orbit satellite milestones from 2018 to 2040</caption>
+          <thead>
+            <tr>
+              <th scope="col">Year</th>
+              <th scope="col">Milestone</th>
+              <th scope="col">Scale &amp; Context</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in site.milestones %}
+            <tr>
+              <td>{{ m.year }}</td>
+              <td>{{ m.title }}</td>
+              <td>{{ m.scaleContext }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="editorial-section">
+      <h2>Orbital &amp; Environmental Risks</h2>
+      <p>
+        <strong>Collision Cascades &amp; Debris:</strong> As of February 1, 2026, the European Space Agency estimates over 231 million space debris objects between 1 mm and 10 cm in orbit. Each new megaconstellation increases conjunction frequency and demands continuous automated collision avoidance.
+      </p>
+      <p>
+        <strong>Optical &amp; Radio Astronomy:</strong> Sunlit satellites leave bright streaks across wide-field optical surveys, while broadband downlinks and unintended electromagnetic radiation interfere with sensitive radio observatories.
+      </p>
+      <p>
+        <strong>Upper-Atmosphere Re-entry:</strong> Short operational lifespans mean thousands of satellites must burn up in the mesosphere and stratosphere annually, depositing aluminum oxides and metallic aerosols whose long-term climate and ozone effects remain under active study.
+      </p>
+    </section>
+
+    <section class="editorial-section">
+      <h2>Sources &amp; Data Attribution</h2>
+      <ul class="source-list">
+        {% for source in site.sources %}
+        <li class="source-item">
+          <span class="source-title">{{ source.title }}</span>
+          <p class="source-meta">{{ source.meta }}</p>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="editorial-section">
+      <h2>Simulation Disclaimer</h2>
+      <p>
+        This visualization is an editorial model designed to illustrate relative orbital density and inclination geometry—concentrating commercial shells along ~53° N/S bands and Starmind fleets in sun-synchronous polar rings. To maintain 60 frames per second across desktop and mobile browsers without external libraries, the 2038–2040 surge scales visual dot density and atmospheric occlusion rather than rendering one million individual DOM or Canvas paths.
+      </p>
+      <a href="{{ 'index.html' | relPath }}" class="back-cta">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        <span>Return to Orbital Simulation</span>
+      </a>
+    </section>
+  </article>
+</main>

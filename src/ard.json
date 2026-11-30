@@ -1,0 +1,25 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:dots.polente.de:orbital-simulation:overview",
+      "displayName": "dots.polente.de — Orbital Megaconstellation Simulation",
+      "type": "application/ai-catalog+json",
+      "data": {
+        "homepage": "https://dots.polente.de/",
+        "languages": ["en"],
+        "routes": ["/", "/disclaimer.html", "/why-this-matters/disclaimer.html"]
+      },
+      "description": "Interactive editorial data visualization tracking how planned satellite megaconstellations (Starlink, Starmind, OneWeb, Kuiper) and space debris populate low-Earth orbit from 2018 to 2040.",
+      "tags": ["satellite-megaconstellation", "orbital-simulation", "starlink", "starmind", "space-debris", "data-journalism"],
+      "capabilities": ["orbital-particle-simulation", "timeline-scrubbing", "debris-overlay", "constellation-filtering"],
+      "representativeQueries": [
+        "satellite megaconstellation orbital simulation 2018 to 2040",
+        "Starlink and Starmind 1 million satellite black star visualization",
+        "dots.polente.de ESA space debris orbital density"
+      ],
+      "version": "1.0.0",
+      "updatedAt": "2026-11-30T10:00:00Z"
+    }
+  ]
+}

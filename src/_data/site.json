@@ -1,0 +1,80 @@
+{
+  "name": "dots.polente.de",
+  "siteName": "dots.polente.de — Orbital Megaconstellation Simulation",
+  "baseUrl": "https://dots.polente.de",
+  "author": "Holger Hellinger",
+  "impressumUrl": "https://polente.de/impressum",
+  "subtitle": "Tracking how planned satellite megaconstellations turn our sky into a shell of black dots.",
+  "keywords": "satellite megaconstellation, orbital simulation, Starlink, Starmind, space debris, low earth orbit, LEO, Kessler syndrome, astronomy, dots.polente.de",
+  "ogImage": "https://dots.polente.de/assets/icons/og-image.png",
+  "twitterImage": "https://dots.polente.de/assets/icons/twitter-card.png",
+  "imageAlt": "Orbital megaconstellation simulation showing Earth surrounded by thousands of black satellite dots",
+  "milestones": [
+    {
+      "year": 2018,
+      "title": "Pre-Starlink",
+      "satellites": 400,
+      "label": "~400 LEO",
+      "scaleContext": "~400 large LEO satellites out of ~4,900–5,000 total active spacecraft.",
+      "contextHtml": "<strong>Pre-Starlink (2018):</strong> Roughly 400 large low-Earth orbit satellites out of ~4,900–5,000 total spacecraft, most in higher geostationary or medium orbits."
+    },
+    {
+      "year": 2019,
+      "title": "First Launch",
+      "satellites": 460,
+      "label": "~460 LEO",
+      "scaleContext": "60 Starlink prototype satellites launched in May 2019.",
+      "contextHtml": "<strong>First Launch (May 2019):</strong> SpaceX deploys its first 60 Starlink prototype satellites, marking the start of modern megaconstellation deployment."
+    },
+    {
+      "year": 2026,
+      "title": "Today",
+      "satellites": 14500,
+      "label": "~14,500",
+      "scaleContext": "11,000+ active Starlink satellites, rival systems, and 231M+ debris objects (1 mm–10 cm, ESA).",
+      "contextHtml": "<strong>Today (2026):</strong> Just over 11,000 active Starlink satellites plus rival systems (Amazon, OneWeb, Chinese operators) and 231M+ space debris objects (ESA, Feb 1, 2026)."
+    },
+    {
+      "year": 2033,
+      "title": "Starmind Begins",
+      "satellites": 42000,
+      "label": "~42,000+",
+      "scaleContext": "First 75-metre wingspan Starmind satellite in orbit by Nov 2033 alongside Starlink expansion (up to 42,000).",
+      "contextHtml": "<strong>Starmind Begins (Nov 2033):</strong> First SpaceX Starmind satellite (75-metre wingspan) enters orbit under US FCC authorization, alongside Starlink expansion up to 42,000."
+    },
+    {
+      "year": 2038,
+      "title": "Halfway",
+      "satellites": 542000,
+      "label": "~542,000",
+      "scaleContext": "500,000 Starmind satellites in orbit—half of the authorized fleet.",
+      "contextHtml": "<strong>Halfway (2038):</strong> 500,000 Starmind satellites in orbit—half of the authorized fleet—joining tens of thousands of broadband satellites."
+    },
+    {
+      "year": 2040,
+      "title": "Black Star",
+      "satellites": 1042000,
+      "label": "1,042,000+",
+      "scaleContext": "1,000,000 Starmind satellites plus broadband fleets, densely veiling the globe.",
+      "contextHtml": "<strong>Black Star (2040):</strong> Full 1,000,000-satellite Starmind fleet plus Starlink and rival constellations—Earth veiled inside a dense shell of black dots."
+    }
+  ],
+  "sources": [
+    {
+      "title": "European Space Agency (ESA) — Space Debris Office",
+      "meta": "Space Environment Statistics & Debris Population Estimates (231M+ objects 1 mm–10 cm, data as of February 1, 2026)."
+    },
+    {
+      "title": "US Federal Communications Commission (FCC)",
+      "meta": "SpaceX Starlink Gen1/Gen2 filings (up to 42,000 requested) and Starmind constellation authorization milestones (2033 initial deployment, 2038 halfway, 2040 full fleet)."
+    },
+    {
+      "title": "CelesTrak & Jonathan McDowell's Space Report",
+      "meta": "Historical 2018 LEO baseline, May 2019 Starlink v0.9 launch records, and 2026 active constellation counts across SpaceX, Amazon, OneWeb, and Chinese operators."
+    },
+    {
+      "title": "NASA Visible Earth — Blue Marble",
+      "meta": "Public Domain Earth imagery used as the high-contrast cartographic base for the orbital overlay."
+    }
+  ]
+}

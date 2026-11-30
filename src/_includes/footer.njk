@@ -1,0 +1,13 @@
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>dots.polente.de — Orbital megaconstellation data visualization.</span>
+    <div class="footer-links">
+      {% if pageKey == "simulation" %}
+      <a href="{{ 'disclaimer.html' | relPath }}">Sources &amp; Methodology</a>
+      {% else %}
+      <a href="{{ 'index.html' | relPath }}">Simulation</a>
+      {% endif %}
+      <a href="{{ site.impressumUrl }}" target="_blank" rel="noopener noreferrer">Impressum</a>
+    </div>
+  </div>
+</footer>
