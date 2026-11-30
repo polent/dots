@@ -48,7 +48,37 @@ for (const [name, html] of [
 }
 
 assert.ok(readSiteFile("assets/.htaccess").includes("max-age=31536000"), "Missing Cache-Control in assets/.htaccess");
-assert.ok(fs.existsSync(path.join(siteDir, "assets", "images", "earth_blue_marble.jpg")), "Missing Earth texture in _site");
+const earthTexPath = path.join(siteDir, "assets", "images", "earth_blue_marble.jpg");
+assert.ok(fs.existsSync(earthTexPath), "Missing Earth texture in _site");
+(function assertEquirectangularEarth(filePath) {
+  const buf = fs.readFileSync(filePath);
+  let dims = null;
+  if (buf[0] === 0x89 && buf[1] === 0x50) {
+    dims = { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  } else {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) {
+        i++;
+        continue;
+      }
+      const marker = buf[i + 1];
+      if (marker === 0xc0 || marker === 0xc2) {
+        dims = { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+        break;
+      }
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
+        i += 2;
+        continue;
+      }
+      if (i + 3 >= buf.length) break;
+      const segLen = buf.readUInt16BE(i + 2);
+      if (segLen < 2) break;
+      i += 2 + segLen;
+    }
+  }
+  assert.ok(dims && dims.width >= 1024 && dims.width === dims.height * 2, `Earth texture must be 2:1 equirectangular (>=1024px wide), got ${dims ? `${dims.width}x${dims.height}` : "unknown"}`);
+})(earthTexPath);
 
 const cssMin = readSiteFile("assets/css/main.min.css");
 assert.ok(cssMin.length > 1000, "Minified CSS should be non-empty");
@@ -97,6 +127,18 @@ assert.ok(disclaimerHtml.includes("European Space Agency (ESA)"), "Missing ESA s
 assert.ok(disclaimerHtml.includes("US Federal Communications Commission (FCC)"), "Missing FCC source");
 assert.ok(disclaimerHtml.includes("CelesTrak"), "Missing CelesTrak source");
 assert.ok(disclaimerHtml.includes("NASA Visible Earth"), "Missing NASA Blue Marble source");
+assert.ok(disclaimerHtml.includes('id="kessler-syndrome"'), "Missing Kessler Syndrome section");
+assert.ok(disclaimerHtml.includes("Kessler Syndrome"), "Missing Kessler Syndrome heading");
+for (const url of [
+  "https://www.esa.int/",
+  "https://www.fcc.gov/",
+  "https://celestrak.org/",
+  "https://planet4589.org/",
+  "https://orbitaldebris.jsc.nasa.gov/",
+  "https://visibleearth.nasa.gov/",
+]) {
+  assert.ok(disclaimerHtml.includes(url), `Missing primary resource link containing ${url}`);
+}
 
 // 3. SEO & Icon Suite verification
 assertIco("favicon.ico", 3);
@@ -286,6 +328,12 @@ async function runBrowserTests() {
     // Legend lock toggle
     await page.click('.legend-type-btn[data-sat-type="starlink"]');
     assert.equal(await page.getAttribute('.legend-type-btn[data-sat-type="starlink"]', "aria-pressed"), "true");
+
+    // 3D Globe rotates automatically over time even when timeline year is paused
+    const autoYawStart = Number(await page.getAttribute("#orbitalCanvas", "data-rot-yaw"));
+    await page.waitForTimeout(250);
+    const autoYawEnd = Number(await page.getAttribute("#orbitalCanvas", "data-rot-yaw"));
+    assert.ok(autoYawEnd > autoYawStart + 0.02, `Expected automatic globe rotation: ${autoYawStart} -> ${autoYawEnd}`);
 
     // 3D Globe pointer drag rotation & keyboard ArrowRight rotation
     const box = await page.locator("#orbitalCanvas").boundingBox();

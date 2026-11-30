@@ -54,6 +54,38 @@
       </p>
     </section>
 
+    <section class="editorial-section" id="kessler-syndrome">
+      <h2>The Kessler Syndrome: Why a Chain Reaction Can Happen Fast</h2>
+      <div class="kessler-callout">
+        <p>
+          In 1978, NASA scientists Donald J. Kessler and Burton G. Cour-Palais warned that once orbital density crosses a critical threshold, random collisions generate enough debris to trigger a self-sustaining cascade. Each impact creates thousands of new projectiles that destroy more spacecraft in a runaway chain reaction.
+        </p>
+      </div>
+      <p>
+        Early models assumed an orbital cascade would unfold slowly over decades. In modern megaconstellation shells holding tens of thousands to one million active satellites, a severe cascade can escalate within hours or days.
+      </p>
+      <div class="kessler-grid">
+        <div class="kessler-card">
+          <h3>Hypervelocity Shrapnel (7.5 to 15 km/s)</h3>
+          <p>
+            Objects in low-Earth orbit travel faster than rifle bullets. A single collision between two multi-ton spacecraft, such as 75-metre-wingspan Starmind platforms, produces thousands of trackable fragments and millions of lethal millimetre-scale pieces within seconds.
+          </p>
+        </div>
+        <div class="kessler-card">
+          <h3>Avoidance Saturation &amp; Solar Storms</h3>
+          <p>
+            Dense shells rely on nonstop automated thruster maneuvers. A strong geomagnetic solar storm swells the upper atmosphere, shifts drag predictions, and blinds tracking models. If operators lose telemetry or face thousands of simultaneous conjunction alerts, automated avoidance fails and collisions multiply rapidly.
+          </p>
+        </div>
+        <div class="kessler-card">
+          <h3>Generational Orbital Lockout</h3>
+          <p>
+            High-altitude LEO shells above 600 km do not clear quickly through atmospheric drag. Once a runaway belt forms, debris remains in orbit for decades, threatening weather satellites, navigation links, human spaceflight, and safe launch corridors through LEO.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <section class="editorial-section">
       <h2>Sources &amp; Data Attribution</h2>
       <ul class="source-list">
@@ -61,6 +93,13 @@
         <li class="source-item">
           <span class="source-title">{{ source.title }}</span>
           <p class="source-meta">{{ source.meta }}</p>
+          {% if source.links %}
+          <div class="source-links">
+            {% for link in source.links %}
+            <a href="{{ link.url }}" class="source-link" target="_blank" rel="noopener noreferrer">{{ link.label }}</a>
+            {% endfor %}
+          </div>
+          {% endif %}
         </li>
         {% endfor %}
       </ul>
@@ -69,7 +108,7 @@
     <section class="editorial-section">
       <h2>Simulation Disclaimer</h2>
       <p>
-        This visualization is an editorial model designed to illustrate relative orbital density and inclination geometry—concentrating commercial shells along ~53° N/S bands and Starmind fleets in sun-synchronous polar rings. To maintain 60 frames per second across desktop and mobile browsers without external libraries, the 2038–2040 surge scales visual dot density and atmospheric occlusion rather than rendering one million individual DOM or Canvas paths.
+        This visualization is an editorial model designed to illustrate relative orbital density and inclination geometry, concentrating commercial shells along ~53° N/S bands and Starmind fleets in sun-synchronous polar rings. The 3D globe wraps a full 360-degree NASA Blue Marble equirectangular projection synchronized with the orbital particle engine. To maintain 60 frames per second across desktop and mobile browsers without external libraries, the 2038–2040 surge scales visual dot density and atmospheric occlusion rather than rendering one million individual DOM or Canvas paths.
       </p>
       <a href="{{ 'index.html' | relPath }}" class="back-cta">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

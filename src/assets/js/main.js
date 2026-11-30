@@ -259,8 +259,8 @@
     simTime: 0,
     hoveredType: null,
     lockedType: null,
-    rotYaw: 0,
-    rotPitch: 0,
+    rotYaw: -0.45,
+    rotPitch: 0.16,
     velYaw: 0,
     velPitch: 0,
     hoverYaw: 0,
@@ -275,8 +275,100 @@
   };
 
   /* ------------------------------------------------------------------
-     Vanilla WebGL 3D Earth Sphere Renderer
+     Vanilla WebGL 3D Earth Sphere Renderer (with 2D Spherical Fallback)
      ------------------------------------------------------------------ */
+  function initEarth2DFallback() {
+    if (!earthGlobeCanvas || !earthImg) return null;
+    var c2d = earthGlobeCanvas.getContext("2d");
+    if (!c2d) return null;
+
+    var texReady = false;
+    function markReady() {
+      if (!earthImg.naturalWidth) return;
+      texReady = true;
+      if (earthDisc) earthDisc.classList.add("is-webgl-ready");
+    }
+
+    if (earthImg.complete && earthImg.naturalWidth > 0) {
+      markReady();
+    } else {
+      earthImg.addEventListener("load", markReady);
+    }
+
+    function resize() {
+      var rect = earthGlobeCanvas.getBoundingClientRect();
+      var gDpr = Math.min(window.devicePixelRatio || 1, 2);
+      var w = Math.max(1, Math.round((rect.width || 300) * gDpr));
+      var h = Math.max(1, Math.round((rect.height || 300) * gDpr));
+      if (earthGlobeCanvas.width !== w || earthGlobeCanvas.height !== h) {
+        earthGlobeCanvas.width = w;
+        earthGlobeCanvas.height = h;
+      }
+    }
+
+    resize();
+
+    return {
+      resize: resize,
+      render: function (yaw, pitch, brightness) {
+        if (!texReady) return false;
+        var w = earthGlobeCanvas.width;
+        var h = earthGlobeCanvas.height;
+        var cx = w * 0.5;
+        var cy = h * 0.5;
+        var r = Math.min(w, h) * 0.5;
+        var imgW = earthImg.naturalWidth;
+        var imgH = earthImg.naturalHeight;
+
+        c2d.clearRect(0, 0, w, h);
+        c2d.save();
+        c2d.beginPath();
+        c2d.arc(cx, cy, r, 0, Math.PI * 2);
+        c2d.clip();
+
+        var spanW = imgW * 0.5;
+        var normYaw = (((-yaw / (Math.PI * 2)) % 1) + 1) % 1;
+        var sxCenter = normYaw * imgW;
+        var syOffset = clamp(pitch / (Math.PI * 0.5), -0.45, 0.45) * imgH * 0.25;
+        var drawH = h * 1.12;
+        var drawY = (h - drawH) * 0.5 + syOffset * (h / imgH);
+
+        c2d.filter = "brightness(" + brightness.toFixed(2) + ") contrast(0.96)";
+        var sxStart = sxCenter - spanW * 0.5;
+        if (sxStart < 0) {
+          var leftPart = -sxStart;
+          var leftRatio = leftPart / spanW;
+          c2d.drawImage(earthImg, imgW - leftPart, 0, leftPart, imgH, 0, drawY, w * leftRatio, drawH);
+          c2d.drawImage(earthImg, 0, 0, spanW - leftPart, imgH, w * leftRatio, drawY, w * (1 - leftRatio), drawH);
+        } else if (sxStart + spanW > imgW) {
+          var firstPart = imgW - sxStart;
+          var firstRatio = firstPart / spanW;
+          c2d.drawImage(earthImg, sxStart, 0, firstPart, imgH, 0, drawY, w * firstRatio, drawH);
+          c2d.drawImage(earthImg, 0, 0, spanW - firstPart, imgH, w * firstRatio, drawY, w * (1 - firstRatio), drawH);
+        } else {
+          c2d.drawImage(earthImg, sxStart, 0, spanW, imgH, 0, drawY, w, drawH);
+        }
+        c2d.filter = "none";
+
+        var shade = c2d.createRadialGradient(cx - r * 0.28, cy - r * 0.25, r * 0.12, cx, cy, r);
+        shade.addColorStop(0, "rgba(255, 255, 255, 0.08)");
+        shade.addColorStop(0.68, "rgba(10, 22, 42, 0.12)");
+        shade.addColorStop(1, "rgba(6, 14, 28, 0.52)");
+        c2d.fillStyle = shade;
+        c2d.fillRect(0, 0, w, h);
+
+        var rim = c2d.createRadialGradient(cx, cy, r * 0.78, cx, cy, r);
+        rim.addColorStop(0, "rgba(108, 188, 250, 0)");
+        rim.addColorStop(1, "rgba(108, 188, 250, 0.24)");
+        c2d.fillStyle = rim;
+        c2d.fillRect(0, 0, w, h);
+
+        c2d.restore();
+        return true;
+      },
+    };
+  }
+
   function initEarthWebGL() {
     if (!earthGlobeCanvas || !earthImg) return null;
 
@@ -288,7 +380,7 @@
     } catch (e) {
       gl = null;
     }
-    if (!gl) return null;
+    if (!gl) return initEarth2DFallback();
 
     var vsSource =
       "attribute vec2 aPos;" +
@@ -312,22 +404,27 @@
       "  float nz = sqrt(max(0.0, 1.0 - r2));" +
       "  float cp = cos(uPitch), sp = sin(uPitch);" +
       "  float cy = cos(uYaw), sy = sin(uYaw);" +
-      "  float y1 = p.y * cp + nz * sp;" +
+      "  float yW = p.y * cp + nz * sp;" +
       "  float z1 = -p.y * sp + nz * cp;" +
-      "  float wx = p.x * cy - z1 * sy;" +
-      "  float wz = p.x * sy + z1 * cy;" +
-      "  float wy = y1;" +
-      "  float backMix = smoothstep(-0.25, 0.25, wz);" +
-      "  vec2 uvFront = vec2(0.5 + wx * 0.368, 0.5 - wy * 0.368);" +
-      "  vec2 uvBack = vec2(0.5 - wx * 0.355, 0.5 - wy * 0.355);" +
-      "  vec3 col = mix(texture2D(uTex, uvBack).rgb * 0.92, texture2D(uTex, uvFront).rgb, backMix);" +
-      "  vec3 lightDir = normalize(vec3(0.32, 0.28, 0.90));" +
-      "  float diff = clamp(dot(vec3(p.x, p.y, nz), lightDir), 0.0, 1.0);" +
-      "  float light = 0.72 + 0.30 * diff;" +
-      "  float rim = pow(1.0 - nz, 2.4) * 0.22;" +
-      "  col = col * light * uBrightness + vec3(0.48, 0.76, 0.96) * rim * uBrightness;" +
-      "  col = clamp((col - 0.5) * 0.94 + 0.5, 0.0, 1.0);" +
-      "  float alpha = smoothstep(1.0, 0.985, r2);" +
+      "  float xW = p.x * cy - z1 * sy;" +
+      "  float zW = p.x * sy + z1 * cy;" +
+      "  float lon = atan(xW, zW);" +
+      "  float lat = asin(clamp(yW, -1.0, 1.0));" +
+      "  vec2 uv = vec2(lon * 0.15915494 + 0.5, 0.5 - lat * 0.31830989);" +
+      "  vec3 texCol = texture2D(uTex, uv).rgb;" +
+      "  vec3 nView = vec3(p.x, p.y, nz);" +
+      "  vec3 lightDir = normalize(vec3(-0.35, 0.30, 0.89));" +
+      "  float ndotl = dot(nView, lightDir);" +
+      "  float diff = smoothstep(-0.32, 0.92, ndotl);" +
+      "  float light = 0.54 + 0.52 * diff;" +
+      "  float limb = 0.82 + 0.18 * pow(nz, 0.45);" +
+      "  float oceanMask = clamp((texCol.b - texCol.r * 1.12) * 3.0, 0.0, 1.0);" +
+      "  vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));" +
+      "  float spec = pow(max(dot(nView, halfVec), 0.0), 26.0) * oceanMask * 0.28;" +
+      "  float rim = pow(1.0 - nz, 2.6) * (0.16 + 0.22 * diff);" +
+      "  vec3 col = texCol * light * limb * uBrightness + vec3(0.95, 0.98, 1.0) * spec + vec3(0.42, 0.74, 0.98) * rim * uBrightness;" +
+      "  col = clamp((col - 0.5) * 0.96 + 0.5, 0.0, 1.0);" +
+      "  float alpha = smoothstep(1.0, 0.982, r2);" +
       "  gl_FragColor = vec4(col, alpha);" +
       "}";
 
@@ -344,13 +441,13 @@
 
     var vs = compileShader(gl.VERTEX_SHADER, vsSource);
     var fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
-    if (!vs || !fs) return null;
+    if (!vs || !fs) return initEarth2DFallback();
 
     var program = gl.createProgram();
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return initEarth2DFallback();
 
     gl.useProgram(program);
 
@@ -370,15 +467,30 @@
     var texture = gl.createTexture();
     var textureReady = false;
 
+    function isPowerOfTwo(v) {
+      return v > 0 && (v & (v - 1)) === 0;
+    }
+
     function uploadTexture() {
       if (!earthImg.naturalWidth) return;
+      var texSource = earthImg;
+      if (!isPowerOfTwo(earthImg.naturalWidth) || !isPowerOfTwo(earthImg.naturalHeight)) {
+        var potCanvas = document.createElement("canvas");
+        potCanvas.width = 2048;
+        potCanvas.height = 1024;
+        var potCtx = potCanvas.getContext("2d");
+        if (potCtx) {
+          potCtx.drawImage(earthImg, 0, 0, 2048, 1024);
+          texSource = potCanvas;
+        }
+      }
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, earthImg);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texSource);
       textureReady = true;
       if (earthDisc) earthDisc.classList.add("is-webgl-ready");
     }
@@ -548,15 +660,18 @@
   }
 
   function renderFrame(dt) {
-    if (state.playing) {
+    if (state.playing || !prefersReducedMotion) {
       state.simTime += dt;
+      if (!state.isDragging) {
+        state.rotYaw += dt * 0.22;
+      }
+    }
+
+    if (state.playing) {
       state.year += dt * 0.55;
       if (state.year > 2040) {
         state.year = 2040;
         state.playing = false;
-      }
-      if (!state.isDragging) {
-        state.rotYaw += dt * 0.08;
       }
       updateUI();
     }

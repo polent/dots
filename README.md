@@ -4,10 +4,10 @@ Interactive data journalism site tracking how planned satellite megaconstellatio
 
 ## Features
 
-- **3D Rotating Earth & 60fps TypedArray Orbital Engine:** A zero-dependency WebGL sphere shader rotates the NASA Blue Marble Earth texture in lockstep with up to 34,000 satellite particles (`Starlink` ~53°, `Starmind` ~97.2° polar sun-synchronous, and rival LEO constellations) plus 4,200 toggleable space debris particles (`231,000,000+` ESA estimate).
+- **3D Rotating Earth & 60fps TypedArray Orbital Engine:** A zero-dependency WebGL sphere shader wraps a full 360-degree equirectangular NASA Blue Marble world texture in lockstep with up to 34,000 satellite particles (`Starlink` ~53°, `Starmind` ~97.2° polar sun-synchronous, and rival LEO constellations) plus 4,200 toggleable space debris particles (`231,000,000+` ESA estimate).
 - **Mouse, Touch & Keyboard Globe Controls:** Drag the globe with mouse or touch (with momentum inertia), move the cursor across the stage for subtle parallax tilt, hover dots for constellation tooltips, or focus the canvas and press `ArrowLeft` / `ArrowRight` / `ArrowUp` / `ArrowDown` (`Home` or `R` to reset).
 - **Interactive Timeline & Milestones:** Continuous playback (`Space` to toggle), `2018`–`2040` range slider, and six milestone presets (`Pre-Starlink`, `First Launch`, `Today`, `Starmind Begins`, `Halfway`, `Black Star`).
-- **Editorial Context & Sources:** Dedicated "Why This Matters" page (`/disclaimer.html` and `/why-this-matters/disclaimer.html`) covering collision cascades, optical/radio astronomy impacts, upper-atmosphere re-entry, and methodology.
+- **Editorial Context & Sources:** Dedicated "Why This Matters" page (`/disclaimer.html` and `/why-this-matters/disclaimer.html`) covering the Kessler Syndrome rapid cascade risk, optical/radio astronomy impacts, upper-atmosphere re-entry, methodology, and linked primary sources.
 - **Accessibility (WCAG AA+):** Skip links, keyboard-navigable controls, `prefers-reduced-motion` support, `aria-live` status updates, `role="switch"` toggles, `aria-pressed` states, and light/dark theme switching.
 - **SEO & Portability:** Minified inline CSS, content-hashed JS bundles, Open Graph and Twitter Cards, Schema.org JSON-LD (`WebSite`, `WebPage`, `WebApplication`, `TechArticle`), `sitemap.xml`, `robots.txt`, `site.webmanifest`, `ard.json`, and relative paths for subfolder deployment.
 

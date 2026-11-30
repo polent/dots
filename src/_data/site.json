@@ -62,19 +62,79 @@
   "sources": [
     {
       "title": "European Space Agency (ESA) — Space Debris Office",
-      "meta": "Space Environment Statistics & Debris Population Estimates (231M+ objects 1 mm–10 cm, data as of February 1, 2026)."
+      "meta": "Space Environment Statistics & Debris Population Estimates (231M+ objects 1 mm–10 cm, data as of February 1, 2026).",
+      "links": [
+        {
+          "label": "ESA Space Debris by the Numbers",
+          "url": "https://www.esa.int/Space_Safety/Space_Debris/Space_debris_by_the_numbers"
+        },
+        {
+          "label": "ESA Annual Space Environment Report (PDF)",
+          "url": "https://www.sdo.esoc.esa.int/environment_report/Space_Environment_Report_latest.pdf"
+        }
+      ]
     },
     {
       "title": "US Federal Communications Commission (FCC)",
-      "meta": "SpaceX Starlink Gen1/Gen2 filings (up to 42,000 requested) and Starmind constellation authorization milestones (2033 initial deployment, 2038 halfway, 2040 full fleet)."
+      "meta": "SpaceX Starlink Gen1/Gen2 filings (up to 42,000 requested) and Starmind constellation authorization milestones (2033 initial deployment, 2038 halfway, 2040 full fleet).",
+      "links": [
+        {
+          "label": "FCC Space Bureau",
+          "url": "https://www.fcc.gov/space"
+        },
+        {
+          "label": "FCC ICFS Satellite Filings Database",
+          "url": "https://www.fcc.gov/licensing-databases/filing/icfs"
+        }
+      ]
     },
     {
       "title": "CelesTrak & Jonathan McDowell's Space Report",
-      "meta": "Historical 2018 LEO baseline, May 2019 Starlink v0.9 launch records, and 2026 active constellation counts across SpaceX, Amazon, OneWeb, and Chinese operators."
+      "meta": "Historical 2018 LEO baseline, May 2019 Starlink v0.9 launch records, and 2026 active constellation counts across SpaceX, Amazon, OneWeb, and Chinese operators.",
+      "links": [
+        {
+          "label": "CelesTrak Orbital Data",
+          "url": "https://celestrak.org/"
+        },
+        {
+          "label": "Jonathan McDowell's Constellation List",
+          "url": "https://planet4589.org/space/con/conlist.html"
+        }
+      ]
+    },
+    {
+      "title": "NASA Orbital Debris Program Office (ODPO) — Kessler Syndrome Research",
+      "meta": "Foundational 1978 Kessler & Cour-Palais collision cascade models, breakup fragment distributions, and orbital shell stability thresholds.",
+      "links": [
+        {
+          "label": "NASA Orbital Debris Program Office",
+          "url": "https://orbitaldebris.jsc.nasa.gov/"
+        },
+        {
+          "label": "NASA Technical Reports Server (NTRS)",
+          "url": "https://ntrs.nasa.gov/"
+        }
+      ]
+    },
+    {
+      "title": "International Astronomical Union (IAU) — Centre for the Protection of the Dark and Quiet Sky (CPS)",
+      "meta": "Studies on optical satellite trail brightness, wide-field survey contamination, and radio-astronomy interference from LEO megaconstellations.",
+      "links": [
+        {
+          "label": "IAU Dark & Quiet Sky Centre",
+          "url": "https://cps.iau.org/"
+        }
+      ]
     },
     {
       "title": "NASA Visible Earth — Blue Marble",
-      "meta": "Public Domain Earth imagery used as the high-contrast cartographic base for the orbital overlay."
+      "meta": "Public Domain full-globe equirectangular Earth imagery used as the 360-degree cartographic texture for the 3D orbital sphere.",
+      "links": [
+        {
+          "label": "NASA Visible Earth Blue Marble Collection",
+          "url": "https://visibleearth.nasa.gov/collection/1484/blue-marble"
+        }
+      ]
     }
   ]
 }

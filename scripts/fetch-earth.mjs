@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 
-const STITCH_EARTH_URL =
-  "https://lh3.googleusercontent.com/aida/ALJJyrDskB7eA47yJ9LqJ05CLNXPTShO-iBbvscyFnwIt8HlTOpslGdhzBq-Zf66cNpMhFmnfUZb-MriaE57FQESbkqPsO1E091iI2z_AwoASU-m-Qg5JnslDmlupDNt1KJOSflJ8C2iimOpPUCLzxmMzBt0MebmcRJj9ldpHaQEb20G9e33ackLwaSSTkcw0fISORhjvd-SKrLPiA32jipLUw9dyCwgcJxqT8F9uLcPe9KMNW7Qg39eBzBh7DmxTcDB9Wxh0XEiBQ";
+const EARTH_TEXTURE_URLS = [
+  "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/textures/planets/earth_atmos_2048.jpg",
+  "https://unpkg.com/three-globe@2.31.1/example/img/earth-blue-marble.jpg",
+];
 
 const outDir = path.join(process.cwd(), "src", "assets", "images");
 const outFile = path.join(outDir, "earth_blue_marble.jpg");
@@ -15,7 +17,50 @@ function isValidImageBuffer(buf) {
   return isJpeg || isPng;
 }
 
-function generateFallbackEarthPng(size = 512) {
+function getImageDimensions(buf) {
+  if (!isValidImageBuffer(buf)) return null;
+
+  // PNG IHDR
+  if (buf[0] === 0x89 && buf[1] === 0x50) {
+    if (buf.length < 24 || buf.subarray(12, 16).toString("ascii") !== "IHDR") return null;
+    return {
+      width: buf.readUInt32BE(16),
+      height: buf.readUInt32BE(20),
+    };
+  }
+
+  // JPEG SOF0 (0xFFC0) or SOF2 (0xFFC2)
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const marker = buf[i + 1];
+    if (marker === 0xc0 || marker === 0xc2) {
+      return {
+        height: buf.readUInt16BE(i + 5),
+        width: buf.readUInt16BE(i + 7),
+      };
+    }
+    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    if (i + 3 >= buf.length) break;
+    const segLen = buf.readUInt16BE(i + 2);
+    if (segLen < 2) break;
+    i += 2 + segLen;
+  }
+  return null;
+}
+
+function isEquirectangular(buf) {
+  const dims = getImageDimensions(buf);
+  return Boolean(dims && dims.width >= 1024 && dims.width === dims.height * 2);
+}
+
+function generateFallbackEarthPng(width = 1024, height = 512) {
   const crcTable = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
     let c = n;
@@ -36,68 +81,60 @@ function generateFallbackEarthPng(size = 512) {
     return Buffer.concat([len, t, data, crc]);
   };
 
-  const rgba = Buffer.alloc(size * size * 4);
-  const cx = size / 2;
-  const cy = size / 2;
-  const r = size * 0.39;
+  const rgba = Buffer.alloc(width * height * 4);
 
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = (x - cx) / r;
-      const dy = (y - cy) / r;
-      const distSq = dx * dx + dy * dy;
-      const idx = (y * size + x) * 4;
-      if (distSq > 1.0) {
-        rgba[idx] = 8;
-        rgba[idx + 1] = 10;
-        rgba[idx + 2] = 14;
-        rgba[idx + 3] = 255;
-        continue;
-      }
-      const z = Math.sqrt(Math.max(0, 1 - distSq));
-      const lon = Math.atan2(dx, z);
-      const lat = Math.asin(Math.max(-1, Math.min(1, dy)));
+  for (let y = 0; y < height; y++) {
+    const v = (y + 0.5) / height;
+    const lat = (0.5 - v) * Math.PI;
+    const cosLat = Math.cos(lat);
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      const lon = (u - 0.5) * Math.PI * 2;
+      const idx = (y * width + x) * 4;
+
       const continent =
-        Math.sin(lon * 2.4 + 0.5) * Math.cos(lat * 2.1) +
-        0.5 * Math.cos(lon * 4.7 - lat * 3.1);
-      const clouds = Math.sin(lon * 6.0 + lat * 5.0) * Math.cos(lat * 8.0);
-      const shade = 0.55 + 0.45 * Math.max(0, 0.3 * dx - 0.25 * dy + 0.85 * z);
+        Math.sin(lon * 2.1 + 0.4) * Math.cos(lat * 2.2) +
+        0.55 * Math.cos(lon * 4.3 - lat * 2.7) +
+        0.25 * Math.sin(lon * 7.5 + lat * 5.2);
+      const clouds = Math.sin(lon * 5.0 + lat * 4.0) * Math.cos(lat * 6.5 + lon * 1.5);
 
       let cr, cg, cb;
-      if (Math.abs(lat) > 1.25) {
+      if (Math.abs(lat) > 1.24) {
         cr = 232;
         cg = 240;
         cb = 246;
-      } else if (continent > 0.28) {
-        cr = 92;
-        cg = 148;
-        cb = 96;
+      } else if (continent * cosLat > 0.22) {
+        cr = 86;
+        cg = 142;
+        cb = 92;
       } else {
-        cr = 58;
-        cg = 132;
-        cb = 198;
+        cr = 44;
+        cg = 116;
+        cb = 186;
       }
-      if (clouds > 0.42) {
-        const mix = Math.min(0.85, (clouds - 0.42) * 1.6);
+
+      if (clouds > 0.44) {
+        const mix = Math.min(0.85, (clouds - 0.44) * 1.6);
         cr = cr * (1 - mix) + 245 * mix;
         cg = cg * (1 - mix) + 248 * mix;
         cb = cb * (1 - mix) + 252 * mix;
       }
-      rgba[idx] = Math.min(255, Math.round(cr * shade));
-      rgba[idx + 1] = Math.min(255, Math.round(cg * shade));
-      rgba[idx + 2] = Math.min(255, Math.round(cb * shade));
+
+      rgba[idx] = Math.min(255, Math.round(cr));
+      rgba[idx + 1] = Math.min(255, Math.round(cg));
+      rgba[idx + 2] = Math.min(255, Math.round(cb));
       rgba[idx + 3] = 255;
     }
   }
 
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8;
   ihdr[9] = 6;
-  const rowStride = size * 4;
-  const raw = Buffer.alloc((rowStride + 1) * size);
-  for (let y = 0; y < size; y++) {
+  const rowStride = width * 4;
+  const raw = Buffer.alloc((rowStride + 1) * height);
+  for (let y = 0; y < height; y++) {
     raw[y * (rowStride + 1)] = 0;
     rgba.copy(raw, y * (rowStride + 1) + 1, y * rowStride, (y + 1) * rowStride);
   }
@@ -109,33 +146,57 @@ function generateFallbackEarthPng(size = 512) {
   ]);
 }
 
+async function downloadTexture(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!isValidImageBuffer(buf)) {
+      throw new Error("Downloaded file is not a valid JPEG or PNG image");
+    }
+    if (!isEquirectangular(buf)) {
+      const dims = getImageDimensions(buf);
+      throw new Error(
+        `Image is not 2:1 equirectangular (${dims ? `${dims.width}x${dims.height}` : "unknown dimensions"})`
+      );
+    }
+    return buf;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   if (fs.existsSync(outFile)) {
     const existing = fs.readFileSync(outFile);
-    if (isValidImageBuffer(existing)) {
-      console.log(`Earth texture already present (${existing.length} bytes): ${outFile}`);
+    if (isEquirectangular(existing)) {
+      const dims = getImageDimensions(existing);
+      console.log(`Equirectangular Earth texture already present (${dims.width}x${dims.height}, ${existing.length} bytes): ${outFile}`);
       return;
+    }
+    const dims = getImageDimensions(existing);
+    console.log(
+      `Replacing non-equirectangular Earth image (${dims ? `${dims.width}x${dims.height}` : "invalid"}) with 360-degree equirectangular texture.`
+    );
+  }
+
+  for (const url of EARTH_TEXTURE_URLS) {
+    try {
+      const buf = await downloadTexture(url);
+      const dims = getImageDimensions(buf);
+      fs.writeFileSync(outFile, buf);
+      console.log(`Downloaded NASA Blue Marble equirectangular texture (${dims.width}x${dims.height}, ${buf.length} bytes) -> ${outFile}`);
+      return;
+    } catch (err) {
+      console.warn(`Could not download ${url}: ${err.message}`);
     }
   }
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    const res = await fetch(STITCH_EARTH_URL, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const arrayBuf = await res.arrayBuffer();
-    const buf = Buffer.from(arrayBuf);
-    if (!isValidImageBuffer(buf)) {
-      throw new Error("Downloaded file is not a valid JPEG or PNG image");
-    }
-    fs.writeFileSync(outFile, buf);
-    console.log(`Downloaded Stitch Earth Blue Marble (${buf.length} bytes) -> ${outFile}`);
-  } catch (err) {
-    console.warn(`Could not download Stitch Earth texture (${err.message}); generating deterministic fallback.`);
-    fs.writeFileSync(outFile, generateFallbackEarthPng(512));
-  }
+  console.warn("All remote Earth texture downloads failed; generating deterministic 1024x512 equirectangular fallback.");
+  fs.writeFileSync(outFile, generateFallbackEarthPng(1024, 512));
 }
 
 main();
