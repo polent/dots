@@ -811,7 +811,7 @@ input:focus-visible {
   margin-bottom: 0.25rem;
 }
 
-.source-meta {
+.editorial-section .source-meta {
   font-size: 0.875rem;
   color: var(--text-secondary);
   margin: 0;
@@ -842,7 +842,6 @@ input:focus-visible {
 .kessler-callout {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
-  border-left: 3px solid var(--debris-color);
   border-radius: var(--radius-md);
   padding: 1rem 1.25rem;
   margin: 1rem 0 1.25rem;
@@ -850,34 +849,6 @@ input:focus-visible {
 
 .kessler-callout p:last-child {
   margin-bottom: 0;
-}
-
-.kessler-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 0.875rem;
-  margin: 1rem 0 1.25rem;
-}
-
-.kessler-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
-  padding: 0.875rem 1rem;
-}
-
-.kessler-card h3 {
-  font-family: var(--font-sans);
-  font-size: 0.9375rem;
-  font-weight: 700;
-  margin: 0 0 0.375rem;
-  color: var(--text-primary);
-}
-
-.kessler-card p {
-  font-size: 0.875rem;
-  margin: 0;
-  color: var(--text-secondary);
 }
 
 .back-cta {
