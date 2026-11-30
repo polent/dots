@@ -143,5 +143,37 @@ skipLabel: "Skip to orbital simulation"
       </button>
       {% endfor %}
     </div>
+
+    <div class="controls-meta-row">
+      <div class="speed-control">
+        <label for="speedSlider" class="speed-label">Speed</label>
+        <input
+          type="range"
+          id="speedSlider"
+          class="speed-slider"
+          min="1"
+          max="100"
+          step="1"
+          value="1"
+          aria-label="Simulation speed multiplier"
+          aria-valuemin="1"
+          aria-valuemax="100"
+          aria-valuenow="1"
+          aria-valuetext="1x"
+        >
+        <span id="speedReadout" class="speed-readout">1x</span>
+        <div class="speed-presets" role="group" aria-label="Speed presets">
+          <button type="button" class="speed-preset-btn" data-speed="1" aria-pressed="true">1x</button>
+          <button type="button" class="speed-preset-btn" data-speed="10" aria-pressed="false">10x</button>
+          <button type="button" class="speed-preset-btn" data-speed="50" aria-pressed="false">50x</button>
+          <button type="button" class="speed-preset-btn" data-speed="100" aria-pressed="false">100x</button>
+        </div>
+      </div>
+
+      <div class="cascade-telemetry" aria-live="polite">
+        <span>Elapsed: <strong id="elapsedReadout">0 mo</strong></span>
+        <span>Collisions: <strong id="collisionReadout">0</strong></span>
+      </div>
+    </div>
   </section>
 </main>

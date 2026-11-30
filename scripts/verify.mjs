@@ -156,6 +156,10 @@ const requiredSimIds = [
   "kesslerEndTitle",
   "kesslerEndStats",
   "kesslerResetBtn",
+  "speedSlider",
+  "speedReadout",
+  "elapsedReadout",
+  "collisionReadout",
   "themeToggle",
 ];
 for (const id of requiredSimIds) {
@@ -414,7 +418,24 @@ async function runBrowserTests() {
     const themeAfterSecond = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
     assert.notEqual(themeAfterFirst, themeAfterSecond);
 
-    // Kessler Syndrome cascade escalation, debris increase, end card & reset
+    // Speed presets & readout update
+    await page.click('.speed-preset-btn[data-speed="10"]');
+    assert.equal(await page.textContent("#speedReadout"), "10x");
+    assert.equal(await page.getAttribute('.speed-preset-btn[data-speed="10"]', "aria-pressed"), "true");
+    await page.click('.speed-preset-btn[data-speed="1"]');
+    assert.equal(await page.textContent("#speedReadout"), "1x");
+
+    // Early-year (2018) cascade starts slowly rather than completing immediately
+    await page.click('.milestone-btn[data-year="2018"]');
+    await page.click("#kesslerBtn");
+    await page.waitForTimeout(600);
+    assert.equal(await page.isVisible("#kesslerEndCard"), false);
+    const earlySatText = await page.textContent("#satCount");
+    const earlySats = Number((earlySatText || "").replace(/[^0-9]/g, ""));
+    assert.ok(earlySats > 350, `Expected slow early-year cascade in 2018, got satCount=${earlySatText}`);
+    await page.click("#kesslerBtn");
+
+    // Kessler Syndrome exponential N^2 cascade escalation, debris & collision increase, end card & reset
     await page.click('.milestone-btn[data-year="2038"]');
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
     await page.click("#kesslerBtn");
@@ -423,9 +444,11 @@ async function runBrowserTests() {
     await page.waitForFunction(
       () => {
         const el = document.getElementById("debrisCount");
-        if (!el) return false;
+        const col = document.getElementById("collisionReadout");
+        if (!el || !col) return false;
         const val = Number(el.textContent.replace(/[^0-9]/g, ""));
-        return val > 231000000;
+        const colVal = Number(col.textContent.replace(/[^0-9]/g, ""));
+        return val > 231000000 && colVal > 1;
       },
       null,
       { timeout: 5000 }
@@ -438,6 +461,7 @@ async function runBrowserTests() {
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
     assert.equal(await page.getAttribute("#kesslerBtn", "aria-pressed"), "false");
     assert.equal(await page.textContent("#kesslerBtnLabel"), "Kessler Syndrome");
+    assert.equal(await page.textContent("#collisionReadout"), "0");
 
     // Navigation to Why This Matters
     await page.click('a.nav-link[href="disclaimer.html"]');

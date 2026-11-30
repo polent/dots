@@ -91,10 +91,16 @@
   var kesslerEndCard = document.getElementById("kesslerEndCard");
   var kesslerEndStats = document.getElementById("kesslerEndStats");
   var kesslerResetBtn = document.getElementById("kesslerResetBtn");
+  var speedSlider = document.getElementById("speedSlider");
+  var speedReadout = document.getElementById("speedReadout");
+  var speedPresetBtns = document.querySelectorAll(".speed-preset-btn");
+  var elapsedReadout = document.getElementById("elapsedReadout");
+  var collisionReadout = document.getElementById("collisionReadout");
   var milestoneBtns = document.querySelectorAll(".milestone-btn");
   var legendTypeBtns = document.querySelectorAll(".legend-type-btn");
   var satTooltip = document.getElementById("satTooltip");
   var stageWrapper = document.querySelector(".stage-wrapper");
+  var stageLegend = document.querySelector(".stage-legend");
 
   var MILESTONES = [
     {
@@ -192,13 +198,10 @@
   var satData = new Float32Array(MAX_DOTS * 5);
   // 0 = others, 1 = starlink, 2 = starmind
   var satType = new Uint8Array(MAX_DOTS);
-  var satKesslerThresh = new Float32Array(MAX_DOTS);
   var satCosR = new Float32Array(MAX_DOTS);
   var satSinR = new Float32Array(MAX_DOTS);
   var satCosI = new Float32Array(MAX_DOTS);
   var satSinI = new Float32Array(MAX_DOTS);
-  var satPerturbCosI = new Float32Array(MAX_DOTS);
-  var satPerturbSinI = new Float32Array(MAX_DOTS);
 
   var debrisData = new Float32Array(MAX_DEBRIS * 5);
   var debCosR = new Float32Array(MAX_DEBRIS);
@@ -206,10 +209,17 @@
   var debCosI = new Float32Array(MAX_DEBRIS);
   var debSinI = new Float32Array(MAX_DEBRIS);
 
-  // Pre-computed 4-6 fragment offset vectors across 64 patterns to avoid per-frame trig
-  var FRAG_PATTERNS = 64;
-  var FRAG_DX = new Float32Array(FRAG_PATTERNS * 6);
-  var FRAG_DY = new Float32Array(FRAG_PATTERNS * 6);
+  // Capped ring buffer for spawned collision debris (60fps guardrail: max 2,200 particles)
+  var MAX_CASCADE_DEBRIS = 2200;
+  var cascadeDebrisBuf = new Float32Array(MAX_CASCADE_DEBRIS * 6); // [inc, raan, phase, speed, alt, colorFlag]
+  var cascadeDebrisHead = 0;
+  var cascadeDebrisLen = 0;
+
+  // Capped ring buffer for impact flashes on the 3D globe (max 48 concurrent flashes)
+  var MAX_FLASHES = 48;
+  var flashBuf = new Float32Array(MAX_FLASHES * 5); // [inc, raan, phase, alt, age]
+  var flashHead = 0;
+  var flashLen = 0;
 
   // Hit-test buffer for canvas hover (up to 6,000 visible dots)
   var MAX_HIT = 6000;
@@ -223,16 +233,6 @@
   function rand() {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
-  }
-
-  for (var p = 0; p < FRAG_PATTERNS; p++) {
-    var baseAngle = rand() * Math.PI * 2;
-    for (var f = 0; f < 6; f++) {
-      var angle = baseAngle + f * 1.04719755 + (rand() - 0.5) * 0.45;
-      var mag = 0.55 + rand() * 0.55;
-      FRAG_DX[p * 6 + f] = Math.cos(angle) * mag;
-      FRAG_DY[p * 6 + f] = Math.sin(angle) * mag;
-    }
   }
 
   for (var i = 0; i < MAX_DOTS; i++) {
@@ -267,11 +267,8 @@
     }
 
     var incRad = incDeg * (Math.PI / 180);
-    var thresh = rand();
-    var perturbInc = incRad + (thresh - 0.5) * 0.35;
 
     satType[i] = typeCode;
-    satKesslerThresh[i] = thresh;
     satData[idx] = incRad;
     satData[idx + 1] = raan;
     satData[idx + 2] = rand() * Math.PI * 2;
@@ -281,8 +278,6 @@
     satSinR[i] = Math.sin(raan);
     satCosI[i] = Math.cos(incRad);
     satSinI[i] = Math.sin(incRad);
-    satPerturbCosI[i] = Math.cos(perturbInc);
-    satPerturbSinI[i] = Math.sin(perturbInc);
   }
 
   for (var j = 0; j < MAX_DEBRIS; j++) {
@@ -308,6 +303,13 @@
     playing: !prefersReducedMotion,
     showDebris: false,
     simTime: 0,
+    speed: 1,
+    simElapsedYears: 0,
+    activeSatellites: 14500,
+    trackableDebris: 5475,
+    cascadeDebrisAdded: 0,
+    collisionEvents: 0,
+    collisionAccumulator: 0,
     hoveredType: null,
     lockedType: null,
     rotYaw: -0.45,
@@ -324,19 +326,18 @@
     lastPointerY: 0,
     earthBrightness: 1.24,
     kesslerActive: false,
-    kesslerProgress: 0,
     stoppedEarly: false,
   };
 
   // Performance guard state for Kessler cascade
-  var DEFAULT_FRAG_CLUSTERS = 4500;
-  var maxFragClusters = DEFAULT_FRAG_CLUSTERS;
+  var maxCascadeDraw = MAX_CASCADE_DEBRIS;
   var avgFrameMs = 16.7;
   var slowFrameStreak = 0;
   var needsFrozenDraw = true;
+  var hasActiveFlashes = false;
 
   function resetPerfGuard() {
-    maxFragClusters = DEFAULT_FRAG_CLUSTERS;
+    maxCascadeDraw = MAX_CASCADE_DEBRIS;
     avgFrameMs = 16.7;
     slowFrameStreak = 0;
     needsFrozenDraw = true;
@@ -635,55 +636,173 @@
     return Math.min(MAX_DOTS, Math.round(4145 + (satellites - 50000) * 0.03));
   }
 
+  function getKineticParams(baseSats) {
+    var safeBase = Math.max(400, baseSats);
+    var n0 = Math.round(400 + safeBase * 1.35);
+    var lossPerImpact = safeBase <= 1000 ? 2 : safeBase <= 20000 ? 4 : safeBase <= 60000 ? 8 : 22;
+    var totalHits = safeBase / lossPerImpact;
+    var debrisPerImpact = Math.max(15, Math.round((n0 * 9.0) / totalHits));
+    var densityFactor = Math.pow(safeBase / 400, 0.42);
+    var initialRatePerYear = (totalHits / 340) * densityFactor;
+    var kEff = initialRatePerYear / (n0 * n0);
+    return {
+      lossPerImpact: lossPerImpact,
+      debrisPerImpact: debrisPerImpact,
+      kEff: kEff,
+    };
+  }
+
+  function resetKineticSimulation(year) {
+    state.year = year;
+    state.simElapsedYears = 0;
+    state.activeSatellites = interpolateSatellites(year);
+    state.trackableDebris = Math.round(400 + state.activeSatellites * 0.35);
+    state.cascadeDebrisAdded = 0;
+    state.collisionEvents = 0;
+    state.collisionAccumulator = 0;
+    state.kesslerActive = false;
+    state.stoppedEarly = false;
+    cascadeDebrisHead = 0;
+    cascadeDebrisLen = 0;
+    flashHead = 0;
+    flashLen = 0;
+    hasActiveFlashes = false;
+    resetPerfGuard();
+  }
+
+  function spawnImpactAt(inc, raan, phase, alt) {
+    var fIdx = flashHead * 5;
+    flashBuf[fIdx] = inc;
+    flashBuf[fIdx + 1] = raan;
+    flashBuf[fIdx + 2] = phase;
+    flashBuf[fIdx + 3] = alt;
+    flashBuf[fIdx + 4] = 0;
+    flashHead = (flashHead + 1) % MAX_FLASHES;
+    if (flashLen < MAX_FLASHES) flashLen++;
+    hasActiveFlashes = true;
+
+    var baseSats = interpolateSatellites(state.year);
+    var baseVisualDots = mapSatellitesToVisualCount(baseSats);
+    var yearMaxCascade = clamp(Math.round(baseVisualDots * 2.4), 96, MAX_CASCADE_DEBRIS);
+    var batchCount =
+      baseSats < 2000
+        ? 1 + Math.floor(rand() * 2)
+        : baseSats < 20000
+          ? 2 + Math.floor(rand() * 4)
+          : 5 + Math.floor(rand() * 11);
+    for (var p = 0; p < batchCount; p++) {
+      var cIdx = cascadeDebrisHead * 6;
+      cascadeDebrisBuf[cIdx] = inc + (rand() - 0.5) * 0.24;
+      cascadeDebrisBuf[cIdx + 1] = raan + (rand() - 0.5) * 0.28;
+      cascadeDebrisBuf[cIdx + 2] = phase + (rand() - 0.5) * 0.12;
+      cascadeDebrisBuf[cIdx + 3] = 0.22 + rand() * 0.28;
+      cascadeDebrisBuf[cIdx + 4] = clamp(alt + (rand() - 0.5) * 0.08, 1.02, 1.26);
+      cascadeDebrisBuf[cIdx + 5] = p % 3 === 0 ? 1 : 0;
+      cascadeDebrisHead = (cascadeDebrisHead + 1) % yearMaxCascade;
+      if (cascadeDebrisLen < yearMaxCascade) cascadeDebrisLen++;
+    }
+  }
+
+  function spawnRandomImpact() {
+    var baseSats = interpolateSatellites(state.year);
+    var activeDots = mapSatellitesToVisualCount(baseSats);
+    var pick = Math.floor(rand() * Math.max(1, activeDots));
+    var pIdx = pick * 5;
+    spawnImpactAt(
+      satData[pIdx],
+      satData[pIdx + 1],
+      satData[pIdx + 2] + state.simTime * satData[pIdx + 3],
+      satData[pIdx + 4]
+    );
+  }
+
+  function setSpeed(val) {
+    state.speed = clamp(Math.round(val), 1, 100);
+    var speedText = state.speed + "x";
+    if (speedSlider) {
+      speedSlider.value = String(state.speed);
+      speedSlider.setAttribute("aria-valuenow", String(state.speed));
+      speedSlider.setAttribute("aria-valuetext", speedText);
+    }
+    if (speedReadout) {
+      speedReadout.textContent = speedText;
+    }
+    for (var s = 0; s < speedPresetBtns.length; s++) {
+      var pBtn = speedPresetBtns[s];
+      pBtn.setAttribute(
+        "aria-pressed",
+        Number(pBtn.getAttribute("data-speed")) === state.speed ? "true" : "false"
+      );
+    }
+  }
+
+  function formatElapsed(yrs) {
+    if (yrs < 1) {
+      return Math.round(yrs * 12) + " mo";
+    }
+    return yrs.toFixed(1) + " yrs";
+  }
+
   var lastDisplayYear = null;
   var lastSatText = null;
   var lastDebrisText = null;
   var lastContextHtml = null;
+  var lastElapsedText = null;
+  var lastCollisionText = null;
 
   function updateUI() {
     var displayYear = Math.round(state.year);
-    var sats = interpolateSatellites(state.year);
     var milestone = getClosestMilestone(state.year);
     var satText;
     var debrisText;
     var contextHtml;
+    var elapsedText = formatElapsed(state.simElapsedYears);
+    var collisionText = state.collisionEvents.toLocaleString("en-US");
 
-    if (state.kesslerActive) {
-      var destroyed = Math.round(sats * state.kesslerProgress);
-      var remaining = Math.max(0, sats - destroyed);
-      satText = remaining === 0 ? "0 (Cascade Complete)" : formatCount(remaining);
+    if (!state.kesslerActive && state.collisionEvents === 0) {
+      state.activeSatellites = interpolateSatellites(state.year);
+      state.trackableDebris = Math.round(400 + state.activeSatellites * 0.35);
+    }
 
-      var addedDebris;
-      if (state.kesslerProgress >= 0.18) {
-        var cascadeFactor = (state.kesslerProgress - 0.18) / 0.82;
-        addedDebris = Math.round(destroyed * 5 * (1 + cascadeFactor * 12));
-      } else {
-        addedDebris = Math.round(destroyed * 5);
-      }
-      var totalDebris = 231000000 + addedDebris;
-      debrisText = totalDebris.toLocaleString("en-US") + "+";
+    var cascadeComplete = state.kesslerActive && state.activeSatellites <= 0;
+    var totalDebris = 231000000 + state.cascadeDebrisAdded;
+    debrisText = totalDebris.toLocaleString("en-US") + "+";
 
-      if (state.kesslerProgress >= 1) {
+    if (state.kesslerActive || state.collisionEvents > 0) {
+      satText = cascadeComplete ? "0 (Cascade Complete)" : formatCount(state.activeSatellites);
+
+      if (cascadeComplete) {
         if (kesslerEndStats) {
           kesslerEndStats.textContent = "0 active satellites · " + debrisText + " debris objects";
         }
         if (kesslerEndCard) {
           kesslerEndCard.hidden = false;
         }
+        if (stageLegend) {
+          stageLegend.hidden = true;
+        }
         contextHtml =
-          "<strong>Kessler Syndrome Complete:</strong> Every active satellite has shattered into 4 to 6 hypervelocity fragments, leaving an impassable orbital shell.";
+          "<strong>Kessler Syndrome Complete:</strong> Every active satellite has shattered into hypervelocity fragments, leaving an impassable orbital shell.";
       } else {
         if (kesslerEndCard) {
           kesslerEndCard.hidden = true;
         }
+        if (stageLegend) {
+          stageLegend.hidden = false;
+        }
+        var totalN = state.activeSatellites + state.trackableDebris;
         contextHtml =
-          "<strong>Kessler Cascade Active:</strong> Collisions are compounding (4 to 6 fragments per impact), driving exponential debris growth.";
+          "<strong>Kinetic Cascade Active:</strong> Density N=" +
+          totalN.toLocaleString("en-US") +
+          " drives exponential N² collision escalation.";
       }
     } else {
-      satText = formatCount(sats);
-      debrisText = "231,000,000+";
+      satText = formatCount(state.activeSatellites);
       if (kesslerEndCard) {
         kesslerEndCard.hidden = true;
+      }
+      if (stageLegend) {
+        stageLegend.hidden = false;
       }
       contextHtml = milestone.context;
     }
@@ -713,6 +832,16 @@
     if (debrisCount && debrisText !== lastDebrisText) {
       lastDebrisText = debrisText;
       debrisCount.textContent = debrisText;
+    }
+
+    if (elapsedReadout && elapsedText !== lastElapsedText) {
+      lastElapsedText = elapsedText;
+      elapsedReadout.textContent = elapsedText;
+    }
+
+    if (collisionReadout && collisionText !== lastCollisionText) {
+      lastCollisionText = collisionText;
+      collisionReadout.textContent = collisionText;
     }
 
     if (contextHtml !== lastContextHtml) {
@@ -781,38 +910,102 @@
     canvas.setAttribute("data-rot-pitch", effPitch.toFixed(2));
   }
 
+  var projX = 0;
+  var projY = 0;
+  var projZ = 0;
+
+  function projectOrbital(cosP, sinP, cosR, sinR, cosI, sinI, cosYaw, sinYaw, cosPitch, sinPitch) {
+    var yOrb = sinP * cosI;
+    var zOrb = sinP * sinI;
+    var xW = cosP * cosR - yOrb * sinR;
+    var yW = zOrb;
+    var zW = cosP * sinR + yOrb * cosR;
+
+    var x1 = xW * cosYaw + zW * sinYaw;
+    var z1 = -xW * sinYaw + zW * cosYaw;
+    projX = x1;
+    projY = yW * cosPitch - z1 * sinPitch;
+    projZ = yW * sinPitch + z1 * cosPitch;
+  }
+
   function renderFrame(dt) {
-    var cascadeComplete = state.kesslerActive && state.kesslerProgress >= 1;
+    var cascadeComplete = state.kesslerActive && state.activeSatellites <= 0;
+    var speedScale = 1 + (state.speed - 1) * 0.04;
 
     if (!cascadeComplete) {
       if (state.playing || !prefersReducedMotion || state.kesslerActive) {
-        state.simTime += dt;
+        state.simTime += dt * speedScale;
         if (!state.isDragging) {
-          state.rotYaw += dt * (state.kesslerActive && !state.playing ? 0.08 : 0.22);
+          state.rotYaw +=
+            dt * (state.kesslerActive && !state.playing ? 0.08 : 0.22) * Math.min(4, speedScale);
         }
       }
 
       if (state.playing && !state.kesslerActive) {
-        state.year += dt * 0.55;
+        state.year += dt * 0.55 * speedScale;
         if (state.year > 2040) {
           state.year = 2040;
           state.playing = false;
         }
+        state.activeSatellites = interpolateSatellites(state.year);
         updateUI();
       }
 
-      if (state.kesslerActive && state.kesslerProgress < 1) {
-        var speed = 0.12 + state.kesslerProgress * 0.28;
-        state.kesslerProgress = Math.min(1, state.kesslerProgress + dt * speed);
-        if (state.kesslerProgress >= 1) {
-          needsFrozenDraw = true;
+      if (state.kesslerActive && state.activeSatellites > 0) {
+        var params = getKineticParams(interpolateSatellites(state.year));
+        var simYearsDelta = dt * 0.5 * state.speed;
+        state.simElapsedYears += simYearsDelta;
+
+        var N = state.activeSatellites + state.trackableDebris;
+        var ratePerYear = params.kEff * (N * N);
+        state.collisionAccumulator += ratePerYear * simYearsDelta;
+
+        if (state.collisionAccumulator >= 1) {
+          var batch = Math.floor(state.collisionAccumulator);
+          state.collisionAccumulator -= batch;
+          state.collisionEvents += batch;
+
+          var satsLost = Math.min(state.activeSatellites, batch * params.lossPerImpact);
+          state.activeSatellites -= satsLost;
+          state.trackableDebris += batch * params.debrisPerImpact;
+          state.cascadeDebrisAdded += batch * params.debrisPerImpact * 3;
+
+          var visualBursts = Math.min(8, batch);
+          for (var v = 0; v < visualBursts; v++) {
+            spawnRandomImpact();
+          }
+
+          if (!state.showDebris && state.collisionEvents > 0) {
+            state.showDebris = true;
+            debrisSwitch.setAttribute("aria-checked", "true");
+            debrisMetricWrap.hidden = false;
+            debrisLegendItem.hidden = false;
+          }
+
+          if (state.activeSatellites <= 0) {
+            state.activeSatellites = 0;
+            needsFrozenDraw = true;
+          }
         }
+
         updateUI();
+      }
+    }
+
+    hasActiveFlashes = false;
+    for (var fAge = 0; fAge < flashLen; fAge++) {
+      var fAgeIdx = fAge * 5 + 4;
+      if (flashBuf[fAgeIdx] < 1) {
+        flashBuf[fAgeIdx] += dt * 2.4;
+        if (flashBuf[fAgeIdx] < 1) {
+          hasActiveFlashes = true;
+        }
       }
     }
 
     var motionActive =
       !cascadeComplete ||
+      hasActiveFlashes ||
       state.isDragging ||
       state.velYaw !== 0 ||
       state.velPitch !== 0 ||
@@ -857,55 +1050,78 @@
     var cy = height / 2;
     var earthRadius = (earthDisc && earthDisc.offsetWidth ? earthDisc.offsetWidth : width * 0.68) / 2;
 
-    var sats = interpolateSatellites(state.year);
-    var activeDots = mapSatellitesToVisualCount(sats);
+    var baseSats = interpolateSatellites(state.year);
+    var activeRatio = baseSats > 0 ? clamp(state.activeSatellites / baseSats, 0, 1) : 0;
+    var activeDots = Math.round(mapSatellitesToVisualCount(baseSats) * activeRatio);
     var isDark = resolveEffectiveTheme() === "dark";
 
     var surgeFactor = state.year > 2033 ? Math.min(1, (state.year - 2033) / 7) : 0;
     var baseDotSize = 1.45 + surgeFactor * 0.85;
 
+    // 1. Background Space Debris (ESA baseline when toggled)
     if (state.showDebris) {
-      ctx.fillStyle = isDark ? "rgba(248, 113, 113, 0.72)" : "rgba(185, 28, 28, 0.68)";
+      ctx.fillStyle = isDark ? "rgba(248, 113, 113, 0.56)" : "rgba(185, 28, 28, 0.52)";
       for (var d = 0; d < MAX_DEBRIS; d++) {
         var dIdx = d * 5;
         var phaseD = debrisData[dIdx + 2] + state.simTime * debrisData[dIdx + 3];
         var rD = earthRadius * debrisData[dIdx + 4];
+        projectOrbital(
+          Math.cos(phaseD),
+          Math.sin(phaseD),
+          debCosR[d],
+          debSinR[d],
+          debCosI[d],
+          debSinI[d],
+          cosYaw,
+          sinYaw,
+          cosPitch,
+          sinPitch
+        );
 
-        var cosPD = Math.cos(phaseD);
-        var sinPD = Math.sin(phaseD);
-        var cosRD = debCosR[d];
-        var sinRD = debSinR[d];
-        var cosID = debCosI[d];
-        var sinID = debSinI[d];
-
-        var yOrbD = sinPD * cosID;
-        var zOrbD = sinPD * sinID;
-
-        var xWD = cosPD * cosRD - yOrbD * sinRD;
-        var yWD = zOrbD;
-        var zWD = cosPD * sinRD + yOrbD * cosRD;
-
-        var x1D = xWD * cosYaw + zWD * sinYaw;
-        var z1D = -xWD * sinYaw + zWD * cosYaw;
-        var yD = yWD * cosPitch - z1D * sinPitch;
-        var zD = yWD * sinPitch + z1D * cosPitch;
-
-        if (zD > -0.15) {
-          ctx.fillRect(cx + x1D * rD, cy - yD * rD, 1.3, 1.3);
+        if (projZ > -0.15) {
+          ctx.fillRect(cx + projX * rD, cy - projY * rD, 1.25, 1.25);
         }
       }
     }
 
+    // 2. Spawned Collision Cascade Debris (Capped Ring Buffer)
+    if (cascadeDebrisLen > 0) {
+      var drawCascadeCount = Math.min(cascadeDebrisLen, maxCascadeDraw);
+      var orangeFill = isDark ? "#fb923c" : "#ea580c";
+      var redFill = isDark ? "#f87171" : "#dc2626";
+      for (var c = 0; c < drawCascadeCount; c++) {
+        var cIdx = c * 6;
+        var incC = cascadeDebrisBuf[cIdx];
+        var raanC = cascadeDebrisBuf[cIdx + 1];
+        var phaseC = cascadeDebrisBuf[cIdx + 2] + state.simTime * cascadeDebrisBuf[cIdx + 3];
+        var rC = earthRadius * cascadeDebrisBuf[cIdx + 4];
+        projectOrbital(
+          Math.cos(phaseC),
+          Math.sin(phaseC),
+          Math.cos(raanC),
+          Math.sin(raanC),
+          Math.cos(incC),
+          Math.sin(incC),
+          cosYaw,
+          sinYaw,
+          cosPitch,
+          sinPitch
+        );
+
+        if (projZ > -0.15) {
+          ctx.fillStyle = cascadeDebrisBuf[cIdx + 5] > 0.5 ? orangeFill : redFill;
+          ctx.fillRect(cx + projX * rC, cy - projY * rC, 1.6, 1.6);
+        }
+      }
+    }
+
+    // 3. Active Satellites
     var activeHighlight = state.kesslerActive ? null : state.hoveredType || state.lockedType;
     var hoverColors = {
       starlink: isDark ? "#60a5fa" : "#1d4ed8",
       starmind: isDark ? "#fbbf24" : "#b45309",
       others: isDark ? "#34d399" : "#0f766e",
     };
-
-    var debrisFill = isDark ? "#f87171" : "#dc2626";
-    var kp = state.kesslerProgress;
-    var fragStride = activeDots > maxFragClusters ? Math.ceil(activeDots / maxFragClusters) : 1;
 
     hitCount = 0;
     var hitStep = activeDots > MAX_HIT ? Math.ceil(activeDots / MAX_HIT) : 1;
@@ -914,79 +1130,27 @@
       var off = sIdx * 5;
       var phase = satData[off + 2] + state.simTime * satData[off + 3];
       var r = earthRadius * satData[off + 4];
+      projectOrbital(
+        Math.cos(phase),
+        Math.sin(phase),
+        satCosR[sIdx],
+        satSinR[sIdx],
+        satCosI[sIdx],
+        satSinI[sIdx],
+        cosYaw,
+        sinYaw,
+        cosPitch,
+        sinPitch
+      );
 
-      var thresh = satKesslerThresh[sIdx];
-      var isDebrisNow = state.kesslerActive && thresh <= kp;
-      var flashAge = state.kesslerActive ? kp - thresh : -1;
-      var isFlashing = isDebrisNow && flashAge < 0.06;
-
-      var cosI;
-      var sinI;
-      if (isDebrisNow) {
-        phase += state.simTime * 0.22 * (thresh - 0.5);
-        cosI = satPerturbCosI[sIdx];
-        sinI = satPerturbSinI[sIdx];
-      } else {
-        cosI = satCosI[sIdx];
-        sinI = satSinI[sIdx];
-      }
-
-      var cosP = Math.cos(phase);
-      var sinP = Math.sin(phase);
-      var cosR = satCosR[sIdx];
-      var sinR = satSinR[sIdx];
-
-      var yOrb = sinP * cosI;
-      var zOrb = sinP * sinI;
-
-      var xW = cosP * cosR - yOrb * sinR;
-      var yW = zOrb;
-      var zW = cosP * sinR + yOrb * cosR;
-
-      // Apply user ball rotation (yaw around Y, then pitch around X)
-      var x1 = xW * cosYaw + zW * sinYaw;
-      var z1 = -xW * sinYaw + zW * cosYaw;
-      var y = yW * cosPitch - z1 * sinPitch;
-      var z = yW * sinPitch + z1 * cosPitch;
-      var x = x1;
-
-      var radialDistSq = x * x + y * y;
+      var radialDistSq = projX * projX + projY * projY;
       var satRNorm = satData[off + 4];
-      if (z < 0 && radialDistSq * satRNorm * satRNorm < 0.98) {
+      if (projZ < 0 && radialDistSq * satRNorm * satRNorm < 0.98) {
         continue;
       }
 
-      var px = cx + x * r;
-      var py = cy - y * r;
-
-      if (isDebrisNow) {
-        if (isFlashing) {
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = "#fb923c";
-          ctx.fillRect(px - 1, py - 1, 3.2, 3.2);
-        } else if (sIdx % fragStride === 0) {
-          ctx.globalAlpha = 0.88;
-          ctx.fillStyle = debrisFill;
-          var spread = 2.4 + Math.min(9, flashAge * 15);
-          var fragCount = 4 + (sIdx % 3);
-          var patOff = (sIdx & 63) * 6;
-          for (var f = 0; f < fragCount; f++) {
-            var fSize = f === 0 ? 1.3 : 1.05;
-            ctx.fillRect(
-              px + FRAG_DX[patOff + f] * spread,
-              py + FRAG_DY[patOff + f] * spread,
-              fSize,
-              fSize
-            );
-          }
-        } else {
-          ctx.globalAlpha = 0.82;
-          ctx.fillStyle = debrisFill;
-          ctx.fillRect(px, py, 1.25, 1.25);
-        }
-        continue;
-      }
-
+      var px = cx + projX * r;
+      var py = cy - projY * r;
       var tCode = satType[sIdx];
       var tName = TYPE_NAMES[tCode];
 
@@ -998,7 +1162,7 @@
       }
 
       var isMatch = activeHighlight === tName;
-      var size = z > 0.3 ? baseDotSize : baseDotSize * 0.78;
+      var size = projZ > 0.3 ? baseDotSize : baseDotSize * 0.78;
       if (isMatch) {
         size += 0.75;
       }
@@ -1020,6 +1184,45 @@
       ctx.fillRect(px, py, size, size);
     }
     ctx.globalAlpha = 1;
+
+    // 4. Impact Flashes on the 3D Globe
+    for (var fl = 0; fl < flashLen; fl++) {
+      var flIdx = fl * 5;
+      var age = flashBuf[flIdx + 4];
+      if (age >= 1) continue;
+
+      var incF = flashBuf[flIdx];
+      var raanF = flashBuf[flIdx + 1];
+      var phaseF = flashBuf[flIdx + 2] + state.simTime * 0.22;
+      var rF = earthRadius * flashBuf[flIdx + 3];
+      projectOrbital(
+        Math.cos(phaseF),
+        Math.sin(phaseF),
+        Math.cos(raanF),
+        Math.sin(raanF),
+        Math.cos(incF),
+        Math.sin(incF),
+        cosYaw,
+        sinYaw,
+        cosPitch,
+        sinPitch
+      );
+
+      if (projZ > -0.1) {
+        var pxF = cx + projX * rF;
+        var pyF = cy - projY * rF;
+        var alpha = 1 - age;
+        var radiusF = 2.5 + age * 6;
+        ctx.beginPath();
+        ctx.arc(pxF, pyF, radiusF, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(251, 146, 60, " + (alpha * 0.85).toFixed(2) + ")";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(pxF, pyF, radiusF * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, " + alpha.toFixed(2) + ")";
+        ctx.fill();
+      }
+    }
   }
 
   var lastTs = performance.now();
@@ -1028,7 +1231,7 @@
     var dt = Math.min(0.05, Math.max(0, frameMs / 1000));
     lastTs = ts;
 
-    if (state.kesslerActive && state.kesslerProgress < 1 && frameMs > 0 && frameMs < 200) {
+    if (state.kesslerActive && state.activeSatellites > 0 && frameMs > 0 && frameMs < 200) {
       avgFrameMs = avgFrameMs * 0.8 + frameMs * 0.2;
       if (frameMs > 38) {
         slowFrameStreak++;
@@ -1036,10 +1239,10 @@
         slowFrameStreak--;
       }
       if (avgFrameMs > 24) {
-        maxFragClusters = Math.max(800, Math.round(maxFragClusters * 0.8));
+        maxCascadeDraw = Math.max(600, Math.round(maxCascadeDraw * 0.8));
       }
       if (slowFrameStreak >= 5 || avgFrameMs > 40) {
-        state.kesslerProgress = 1;
+        state.activeSatellites = 0;
         state.stoppedEarly = true;
         needsFrozenDraw = true;
         updateUI();
@@ -1052,7 +1255,7 @@
 
   playPauseBtn.addEventListener("click", function () {
     if (!state.playing && state.year >= 2040) {
-      state.year = 2018;
+      resetKineticSimulation(2018);
     }
     state.playing = !state.playing;
     needsFrozenDraw = true;
@@ -1060,30 +1263,28 @@
   });
 
   yearSlider.addEventListener("input", function () {
-    state.year = parseFloat(yearSlider.value);
+    resetKineticSimulation(parseFloat(yearSlider.value));
     state.playing = false;
-    if (state.kesslerActive && state.kesslerProgress >= 1) {
-      state.kesslerActive = false;
-      state.kesslerProgress = 0;
-      state.stoppedEarly = false;
-      resetPerfGuard();
-    }
-    needsFrozenDraw = true;
     updateUI();
   });
 
   for (var b = 0; b < milestoneBtns.length; b++) {
     milestoneBtns[b].addEventListener("click", function () {
-      state.year = Number(this.getAttribute("data-year"));
+      resetKineticSimulation(Number(this.getAttribute("data-year")));
       state.playing = false;
-      if (state.kesslerActive && state.kesslerProgress >= 1) {
-        state.kesslerActive = false;
-        state.kesslerProgress = 0;
-        state.stoppedEarly = false;
-        resetPerfGuard();
-      }
-      needsFrozenDraw = true;
       updateUI();
+    });
+  }
+
+  if (speedSlider) {
+    speedSlider.addEventListener("input", function () {
+      setSpeed(parseInt(speedSlider.value, 10));
+    });
+  }
+
+  for (var sp = 0; sp < speedPresetBtns.length; sp++) {
+    speedPresetBtns[sp].addEventListener("click", function () {
+      setSpeed(Number(this.getAttribute("data-speed")));
     });
   }
 
@@ -1096,9 +1297,9 @@
   });
 
   function startKesslerCascade() {
+    resetKineticSimulation(state.year);
     state.kesslerActive = true;
-    state.kesslerProgress = 0.01;
-    state.stoppedEarly = false;
+    state.playing = true;
     state.showDebris = true;
     debrisSwitch.setAttribute("aria-checked", "true");
     debrisMetricWrap.hidden = false;
@@ -1106,15 +1307,18 @@
     state.lockedType = null;
     setHoveredType(null);
     satTooltip.hidden = true;
-    resetPerfGuard();
+    // Seed 1 initial conjunction so N^2 kinetic feedback starts proportionally to the year
+    var params = getKineticParams(state.activeSatellites);
+    state.collisionEvents = 1;
+    state.activeSatellites = Math.max(0, state.activeSatellites - params.lossPerImpact);
+    state.trackableDebris += params.debrisPerImpact;
+    state.cascadeDebrisAdded += params.debrisPerImpact * 3;
+    spawnRandomImpact();
     updateUI();
   }
 
   function resetKesslerCascade() {
-    state.kesslerActive = false;
-    state.kesslerProgress = 0;
-    state.stoppedEarly = false;
-    resetPerfGuard();
+    resetKineticSimulation(state.year);
     updateUI();
   }
 
