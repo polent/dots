@@ -157,6 +157,15 @@ const requiredSimIds = [
   "kesslerEndTitle",
   "kesslerEndStats",
   "kesslerResetBtn",
+  "kesslerPanel",
+  "kesslerPhaseBadge",
+  "kesslerChartCanvas",
+  "colSSReadout",
+  "colDSReadout",
+  "colDDReadout",
+  "lethalDebrisReadout",
+  "impactRateReadout",
+  "doublingTimeReadout",
   "speedSlider",
   "speedReadout",
   "elapsedReadout",
@@ -272,6 +281,7 @@ assert.ok(indexHtml.includes('role="switch"') && indexHtml.includes('type="check
 assert.ok(indexHtml.includes('type="radio" name="milestone"'), "Milestones must use native radio inputs");
 assert.ok(indexHtml.includes('type="radio" name="speed-preset"'), "Speed presets must use native radio inputs");
 assert.ok(indexHtml.includes('type="radio" name="sat-type"'), "Satellite legend must use native radio inputs");
+assert.ok(indexHtml.includes('type="radio" name="chart-scale"'), "Chart scale toggle must use native radio inputs");
 assert.ok(indexHtml.includes('id="telemetryLive"') && indexHtml.includes('aria-live="polite"'), "Telemetry live region must have aria-live=polite");
 assert.ok(indexHtml.includes('role="img"'), "Orbital canvas must have role=img");
 assert.ok(indexHtml.includes('tabindex="0"'), "Orbital canvas must be keyboard focusable via tabindex=0");
@@ -483,11 +493,23 @@ async function runBrowserTests() {
     // Kessler Syndrome exponential N^2 cascade escalation, debris & collision increase, end card & reset
     await page.click('.milestone-btn[data-year="2038"]');
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
+    assert.equal(await page.isVisible("#kesslerPanel"), false);
     await page.click("#kesslerBtn");
     assert.equal(await page.evaluate(() => document.getElementById("kesslerBtn").classList.contains("is-active")), true);
     assert.equal(await page.textContent("#kesslerBtnLabel"), "Reset Orbit");
+    assert.equal(await page.isVisible("#kesslerPanel"), true);
     const liveKesslerStart = await page.textContent("#telemetryLive");
     assert.ok(liveKesslerStart && liveKesslerStart.includes("Kessler Syndrome cascade started"), `Unexpected Kessler start live text: ${liveKesslerStart}`);
+    const chartBox = await page.locator("#kesslerChartCanvas").boundingBox();
+    assert.ok(chartBox && chartBox.width > 50 && chartBox.height > 50, "Kessler chart canvas should have non-zero size");
+    const initSS = Number(((await page.textContent("#colSSReadout")) || "").replace(/[^0-9]/g, ""));
+    assert.ok(initSS >= 1, `Expected initial Sat x Sat seed >= 1, got ${initSS}`);
+
+    // Chart scale toggle (Log -> Linear)
+    await page.click('.chart-scale-btn[data-scale="log"]');
+    assert.equal(await page.isChecked('.chart-scale-radio[data-scale="log"]'), true);
+    await page.click('.chart-scale-btn[data-scale="linear"]');
+    assert.equal(await page.isChecked('.chart-scale-radio[data-scale="linear"]'), true);
     await page.waitForFunction(
       () => {
         const el = document.getElementById("debrisCount");
@@ -501,11 +523,37 @@ async function runBrowserTests() {
       { timeout: 5000 }
     );
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
+
+    // Responsive check with active Kessler panel at 320px and 1280px
+    const desktopMetrics = await page.evaluate(() => ({
+      vw: document.documentElement.clientWidth,
+      sw: document.documentElement.scrollWidth,
+    }));
+    assert.ok(desktopMetrics.sw <= desktopMetrics.vw, `Horizontal overflow at 1280px with Kessler panel: ${desktopMetrics.sw} > ${desktopMetrics.vw}`);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.waitForTimeout(80);
+    const mobileMetrics = await page.evaluate(() => ({
+      vw: document.documentElement.clientWidth,
+      sw: document.documentElement.scrollWidth,
+    }));
+    assert.ok(mobileMetrics.sw <= mobileMetrics.vw, `Horizontal overflow at 320px with Kessler panel: ${mobileMetrics.sw} > ${mobileMetrics.vw}`);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
     await page.click('.speed-preset-btn[data-speed="50"]');
     await page.waitForSelector("#kesslerEndCard:not([hidden])", { timeout: 10000 });
+    assert.equal(await page.isVisible("#kesslerPanel"), true);
+    const finalSS = Number(((await page.textContent("#colSSReadout")) || "").replace(/[^0-9]/g, ""));
+    const finalDS = Number(((await page.textContent("#colDSReadout")) || "").replace(/[^0-9]/g, ""));
+    const finalDD = Number(((await page.textContent("#colDDReadout")) || "").replace(/[^0-9]/g, ""));
+    assert.ok(finalSS >= 1 && finalDS > 0 && finalDD > 0, `Expected all 3 collision channels > 0, got SS=${finalSS}, DS=${finalDS}, DD=${finalDD}`);
+    const lethalText = (await page.textContent("#lethalDebrisReadout")) || "";
+    assert.ok(lethalText.includes("M") || lethalText.includes("B") || Number(lethalText.replace(/[^0-9]/g, "")) > 1000000, `Expected massive lethal debris growth, got ${lethalText}`);
     assert.equal(await page.textContent("#kesslerEndTitle"), "The Sky Is Closed.");
     const endStats = await page.textContent("#kesslerEndStats");
-    assert.ok(endStats && endStats.includes("0 active satellites"), `Unexpected end stats: ${endStats}`);
+    assert.ok(
+      endStats && endStats.includes("0 active satellites") && endStats.includes("Sat×Sat") && endStats.includes("Debris×Sat") && endStats.includes("Debris×Debris"),
+      `Unexpected end stats: ${endStats}`
+    );
     const liveKesslerComplete = await page.textContent("#telemetryLive");
     assert.ok(
       liveKesslerComplete && liveKesslerComplete.includes("Kessler Syndrome Complete"),
@@ -514,9 +562,13 @@ async function runBrowserTests() {
     await page.click("#kesslerResetBtn");
     await page.click('.speed-preset-btn[data-speed="1"]');
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
+    assert.equal(await page.isVisible("#kesslerPanel"), false);
     assert.equal(await page.evaluate(() => document.getElementById("kesslerBtn").classList.contains("is-active")), false);
     assert.equal(await page.textContent("#kesslerBtnLabel"), "Kessler Syndrome");
     assert.equal(await page.textContent("#collisionReadout"), "0");
+    assert.equal(await page.textContent("#colSSReadout"), "0");
+    assert.equal(await page.textContent("#colDSReadout"), "0");
+    assert.equal(await page.textContent("#colDDReadout"), "0");
     const liveReset = await page.textContent("#telemetryLive");
     assert.ok(liveReset && liveReset.includes("Orbit reset"), `Expected Orbit reset in telemetryLive: ${liveReset}`);
 

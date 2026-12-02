@@ -112,6 +112,79 @@ skipLabel: "Skip to orbital simulation"
     </div>
   </section>
 
+  <section id="kesslerPanel" class="kessler-panel" aria-label="Kessler Syndrome exponential growth telemetry" hidden>
+    <div class="kessler-panel-header">
+      <div class="kessler-panel-title-group">
+        <h2 class="kessler-panel-title">Exponential Cascade</h2>
+        <span id="kesslerPhaseBadge" class="kessler-phase-badge">Initial Impact</span>
+      </div>
+      <fieldset class="chart-scale-fieldset">
+        <legend class="sr-only">Chart vertical scale</legend>
+        <div class="chart-scale-options">
+          <span class="chart-scale-option">
+            <input type="radio" name="chart-scale" id="chartScale-linear" class="chart-scale-radio sr-only" value="linear" data-scale="linear" checked>
+            <label for="chartScale-linear" class="chart-scale-btn" data-scale="linear">Linear</label>
+          </span>
+          <span class="chart-scale-option">
+            <input type="radio" name="chart-scale" id="chartScale-log" class="chart-scale-radio sr-only" value="log" data-scale="log">
+            <label for="chartScale-log" class="chart-scale-btn" data-scale="log">Log</label>
+          </span>
+        </div>
+      </fieldset>
+    </div>
+
+    <div class="kessler-panel-body">
+      <div class="kessler-chart-wrap">
+        <canvas
+          id="kesslerChartCanvas"
+          class="kessler-chart-canvas"
+          role="img"
+          aria-label="Live exponential growth curve of lethal space debris and active satellites over time"
+        ></canvas>
+        <div class="kessler-chart-legend">
+          <span class="kessler-chart-legend-item">
+            <span class="legend-swatch legend-swatch--debris" aria-hidden="true"></span>
+            <span>Lethal Debris (&gt;1cm)</span>
+          </span>
+          <span class="kessler-chart-legend-item">
+            <span class="legend-swatch legend-swatch--sats" aria-hidden="true"></span>
+            <span>Active Satellites</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="kessler-breakdown">
+        <div class="kessler-stat">
+          <span class="kessler-stat-label">Sat × Sat</span>
+          <strong id="colSSReadout" class="kessler-stat-value">0</strong>
+          <span class="kessler-stat-sub">−2 sats · ~1,000 frags</span>
+        </div>
+        <div class="kessler-stat">
+          <span class="kessler-stat-label">Debris × Sat</span>
+          <strong id="colDSReadout" class="kessler-stat-value">0</strong>
+          <span class="kessler-stat-sub">−1 sat · ~700 frags</span>
+        </div>
+        <div class="kessler-stat">
+          <span class="kessler-stat-label">Debris × Debris</span>
+          <strong id="colDDReadout" class="kessler-stat-value">0</strong>
+          <span class="kessler-stat-sub">0 sats · ~180 frags</span>
+        </div>
+        <div class="kessler-stat">
+          <span class="kessler-stat-label">Lethal Debris (&gt;1cm)</span>
+          <strong id="lethalDebrisReadout" class="kessler-stat-value kessler-stat-value--debris">0</strong>
+        </div>
+        <div class="kessler-stat">
+          <span class="kessler-stat-label">Impact Rate</span>
+          <strong id="impactRateReadout" class="kessler-stat-value">0 / yr</strong>
+        </div>
+        <div class="kessler-stat">
+          <span class="kessler-stat-label">Doubling Time</span>
+          <strong id="doublingTimeReadout" class="kessler-stat-value">–</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="controls-panel" aria-label="Timeline controls">
     <div class="controls-top-row">
       <button type="button" id="playPauseBtn" class="play-btn">

@@ -76,6 +76,9 @@
       var next = resolveEffectiveTheme() === "dark" ? "light" : "dark";
       applyTheme(next);
       needsFrozenDraw = true;
+      if (typeof renderKesslerChart === "function" && state && state.kesslerActive) {
+        renderKesslerChart();
+      }
     });
   }
 
@@ -109,6 +112,17 @@
   var kesslerEndCard = document.getElementById("kesslerEndCard");
   var kesslerEndStats = document.getElementById("kesslerEndStats");
   var kesslerResetBtn = document.getElementById("kesslerResetBtn");
+  var kesslerPanel = document.getElementById("kesslerPanel");
+  var kesslerPhaseBadge = document.getElementById("kesslerPhaseBadge");
+  var kesslerChartCanvas = document.getElementById("kesslerChartCanvas");
+  var chartCtx = kesslerChartCanvas ? kesslerChartCanvas.getContext("2d") : null;
+  var chartScaleRadios = document.querySelectorAll(".chart-scale-radio");
+  var colSSReadout = document.getElementById("colSSReadout");
+  var colDSReadout = document.getElementById("colDSReadout");
+  var colDDReadout = document.getElementById("colDDReadout");
+  var lethalDebrisReadout = document.getElementById("lethalDebrisReadout");
+  var impactRateReadout = document.getElementById("impactRateReadout");
+  var doublingTimeReadout = document.getElementById("doublingTimeReadout");
   var speedSlider = document.getElementById("speedSlider");
   var speedReadout = document.getElementById("speedReadout");
   var speedPresetRadios = document.querySelectorAll(".speed-preset-radio");
@@ -229,15 +243,22 @@
   var debCosI = new Float32Array(MAX_DEBRIS);
   var debSinI = new Float32Array(MAX_DEBRIS);
 
-  // Capped ring buffer for spawned collision debris (60fps guardrail: max 2,200 particles)
-  var MAX_CASCADE_DEBRIS = 2200;
-  var cascadeDebrisBuf = new Float32Array(MAX_CASCADE_DEBRIS * 6); // [inc, raan, phase, speed, alt, colorFlag]
+  // Capped ring buffer for spawned collision debris (60fps guardrail: max 6,000 particles)
+  var MAX_CASCADE_DEBRIS = 6000;
+  // [phase0, speedRadPerSec, alt, birthSimTime, channelFlag, sizeScale]
+  var cascadeDebrisBuf = new Float32Array(MAX_CASCADE_DEBRIS * 6);
+  var casInc = new Float32Array(MAX_CASCADE_DEBRIS);
+  var casRaan = new Float32Array(MAX_CASCADE_DEBRIS);
+  var casCosR = new Float32Array(MAX_CASCADE_DEBRIS);
+  var casSinR = new Float32Array(MAX_CASCADE_DEBRIS);
+  var casCosI = new Float32Array(MAX_CASCADE_DEBRIS);
+  var casSinI = new Float32Array(MAX_CASCADE_DEBRIS);
   var cascadeDebrisHead = 0;
   var cascadeDebrisLen = 0;
 
-  // Capped ring buffer for impact flashes on the 3D globe (max 48 concurrent flashes)
-  var MAX_FLASHES = 48;
-  var flashBuf = new Float32Array(MAX_FLASHES * 5); // [inc, raan, phase, alt, age]
+  // Capped ring buffer for impact flashes on the 3D globe (max 64 concurrent flashes)
+  var MAX_FLASHES = 64;
+  var flashBuf = new Float32Array(MAX_FLASHES * 6); // [inc, raan, phase, alt, age, channel]
   var flashHead = 0;
   var flashLen = 0;
 
@@ -326,10 +347,19 @@
     speed: 1,
     simElapsedYears: 0,
     activeSatellites: 14500,
-    trackableDebris: 5475,
+    trackableDebris: 2568,
     cascadeDebrisAdded: 0,
     collisionEvents: 0,
-    collisionAccumulator: 0,
+    colSS: 0,
+    colDS: 0,
+    colDD: 0,
+    accSS: 0,
+    accDS: 0,
+    accDD: 0,
+    currentImpactRate: 0,
+    doublingTimeYears: null,
+    peakLethalDebris: 0,
+    chartScale: "linear",
     hoveredType: null,
     lockedType: null,
     rotYaw: -0.45,
@@ -348,6 +378,12 @@
     kesslerActive: false,
     stoppedEarly: false,
   };
+
+  var MAX_HISTORY_POINTS = 260;
+  var cascadeHistory = [];
+  var lastRecordedD = 0;
+  var lastRecordedS = 0;
+  var lastRecordedT = 0;
 
   // Performance guard state for Kessler cascade
   var maxCascadeDraw = MAX_CASCADE_DEBRIS;
@@ -662,23 +698,46 @@
     return Math.min(MAX_DOTS, Math.round(4145 + (satellites - 50000) * 0.03));
   }
 
+  var YIELD_SS = 1000;
+  var YIELD_DS = 700;
+  var YIELD_DD = 180;
+  var MICRO_SS = 50000;
+  var MICRO_DS = 35000;
+  var MICRO_DD = 10000;
+
+  function getBaselineShellDebris(baseSats) {
+    return Math.round(400 + Math.sqrt(Math.max(400, baseSats)) * 18);
+  }
+
+  function getCascadeRingCap(baseSats) {
+    return clamp(Math.round(mapSatellitesToVisualCount(baseSats) * 3.5), 320, MAX_CASCADE_DEBRIS);
+  }
+
   function getKineticParams(baseSats) {
     var safeBase = Math.max(400, baseSats);
-    var n0 = Math.round(400 + safeBase * 1.35);
-    var lossPerImpact = safeBase <= 1000 ? 2 : safeBase <= 20000 ? 4 : safeBase <= 60000 ? 8 : 22;
-    var totalHits = safeBase / lossPerImpact;
-    var growthRatio = 2.4;
-    var debrisPerImpact = Math.max(8, Math.round((n0 * growthRatio) / totalHits) + lossPerImpact);
-    var microDebrisPerImpact = Math.max(45, Math.round((n0 * 27.0) / totalHits));
-    var durationScale = Math.pow(safeBase / 400, 0.12);
-    var targetSimYears = 5.0 * durationScale;
-    var initialRatePerYear = totalHits / ((1 + growthRatio) * targetSimYears);
-    var kEff = initialRatePerYear / (n0 * n0);
+    var d0 = getBaselineShellDebris(safeBase);
+    var dSeed = d0 + YIELD_SS;
+    var maxLethalDebris = d0 + safeBase * 2200;
+    var targetLockoutYears = clamp(90 * Math.pow(400 / safeBase, 0.29), 8, 95);
+    var eFoldings = Math.log(1 + (YIELD_DS * safeBase) / dSeed);
+    var lambda = eFoldings / targetLockoutYears;
+    var kDS = lambda / (YIELD_DS * safeBase);
+    var initialDSRate = kDS * dSeed * safeBase;
+    var initialSSRate = Math.max(0.05, initialDSRate * 0.15);
+    var kSS = (2 * initialSSRate) / (safeBase * Math.max(1, safeBase - 1));
+    var kDD = kDS * 0.0025;
     return {
-      lossPerImpact: lossPerImpact,
-      debrisPerImpact: debrisPerImpact,
-      microDebrisPerImpact: microDebrisPerImpact,
-      kEff: kEff,
+      d0: d0,
+      maxLethalDebris: maxLethalDebris,
+      kSS: kSS,
+      kDS: kDS,
+      kDD: kDD,
+      yieldSS: YIELD_SS,
+      yieldDS: YIELD_DS,
+      yieldDD: YIELD_DD,
+      microSS: MICRO_SS,
+      microDS: MICRO_DS,
+      microDD: MICRO_DD,
     };
   }
 
@@ -727,55 +786,91 @@
     state.year = year;
     state.simElapsedYears = 0;
     state.activeSatellites = interpolateSatellites(year);
-    state.trackableDebris = Math.round(400 + state.activeSatellites * 0.35);
+    state.trackableDebris = getBaselineShellDebris(state.activeSatellites);
     state.cascadeDebrisAdded = 0;
     state.collisionEvents = 0;
-    state.collisionAccumulator = 0;
+    state.colSS = 0;
+    state.colDS = 0;
+    state.colDD = 0;
+    state.accSS = 0;
+    state.accDS = 0;
+    state.accDD = 0;
+    state.currentImpactRate = 0;
+    state.doublingTimeYears = null;
+    state.peakLethalDebris = state.trackableDebris;
     state.kesslerActive = false;
     state.stoppedEarly = false;
     cascadeCompletionAnnounced = false;
+    cascadeHistory = [];
+    lastRecordedD = 0;
+    lastRecordedS = 0;
+    lastRecordedT = 0;
     cascadeDebrisHead = 0;
     cascadeDebrisLen = 0;
     flashHead = 0;
     flashLen = 0;
     hasActiveFlashes = false;
+    if (kesslerPanel) {
+      kesslerPanel.hidden = true;
+    }
     resetPerfGuard();
   }
 
-  function spawnImpactAt(inc, raan, phase, alt) {
-    var fIdx = flashHead * 5;
+  function spawnImpactAt(inc, raan, phase, alt, channel) {
+    var fIdx = flashHead * 6;
     flashBuf[fIdx] = inc;
     flashBuf[fIdx + 1] = raan;
     flashBuf[fIdx + 2] = phase;
     flashBuf[fIdx + 3] = alt;
     flashBuf[fIdx + 4] = 0;
+    flashBuf[fIdx + 5] = channel;
     flashHead = (flashHead + 1) % MAX_FLASHES;
     if (flashLen < MAX_FLASHES) flashLen++;
     hasActiveFlashes = true;
 
     var baseSats = interpolateSatellites(state.year);
-    var baseVisualDots = mapSatellitesToVisualCount(baseSats);
-    var yearMaxCascade = clamp(Math.round(baseVisualDots * 2.4), 96, MAX_CASCADE_DEBRIS);
-    var batchCount =
-      baseSats < 2000
-        ? 1 + Math.floor(rand() * 2)
-        : baseSats < 20000
-          ? 2 + Math.floor(rand() * 4)
-          : 5 + Math.floor(rand() * 11);
+    var yearMaxCascade = getCascadeRingCap(baseSats);
+    var baseCount = channel === 0 ? 24 : channel === 1 ? 14 : 7;
+    var batchCount = baseSats < 2000 ? Math.max(4, Math.round(baseCount * 0.45)) : baseCount;
+    var baseSpeed = 0.24 + (rand() - 0.5) * 0.04;
+
     for (var p = 0; p < batchCount; p++) {
-      var cIdx = cascadeDebrisHead * 6;
-      cascadeDebrisBuf[cIdx] = inc + (rand() - 0.5) * 0.24;
-      cascadeDebrisBuf[cIdx + 1] = raan + (rand() - 0.5) * 0.28;
-      cascadeDebrisBuf[cIdx + 2] = phase + (rand() - 0.5) * 0.12;
-      cascadeDebrisBuf[cIdx + 3] = 0.22 + rand() * 0.28;
-      cascadeDebrisBuf[cIdx + 4] = clamp(alt + (rand() - 0.5) * 0.08, 1.02, 1.26);
-      cascadeDebrisBuf[cIdx + 5] = p % 3 === 0 ? 1 : 0;
+      var slot = cascadeDebrisHead;
+      var cIdx = slot * 6;
+      var incP = inc + (rand() - 0.5) * 0.14;
+      var raanP = raan + (rand() - 0.5) * 0.16;
+      var phaseP = phase + (rand() - 0.5) * 0.03;
+      var speedP = clamp(baseSpeed + (rand() - 0.5) * 0.34, 0.08, 0.62);
+      var altP = clamp(alt + (rand() - 0.5) * 0.06, 1.02, 1.26);
+
+      casInc[slot] = incP;
+      casRaan[slot] = raanP;
+      casCosR[slot] = Math.cos(raanP);
+      casSinR[slot] = Math.sin(raanP);
+      casCosI[slot] = Math.cos(incP);
+      casSinI[slot] = Math.sin(incP);
+
+      cascadeDebrisBuf[cIdx] = phaseP;
+      cascadeDebrisBuf[cIdx + 1] = speedP;
+      cascadeDebrisBuf[cIdx + 2] = altP;
+      cascadeDebrisBuf[cIdx + 3] = state.simTime;
+      cascadeDebrisBuf[cIdx + 4] = channel;
+      cascadeDebrisBuf[cIdx + 5] = channel === 0 ? 1.85 : channel === 1 ? 1.55 : 1.25;
+
       cascadeDebrisHead = (cascadeDebrisHead + 1) % yearMaxCascade;
       if (cascadeDebrisLen < yearMaxCascade) cascadeDebrisLen++;
     }
   }
 
-  function spawnRandomImpact() {
+  function spawnImpactForChannel(channel) {
+    if ((channel === 2 || (channel === 1 && rand() < 0.65)) && cascadeDebrisLen > 0) {
+      var cPick = Math.floor(rand() * cascadeDebrisLen);
+      var cOff = cPick * 6;
+      var phaseC =
+        cascadeDebrisBuf[cOff] + (state.simTime - cascadeDebrisBuf[cOff + 3]) * cascadeDebrisBuf[cOff + 1];
+      spawnImpactAt(casInc[cPick], casRaan[cPick], phaseC, cascadeDebrisBuf[cOff + 2], channel);
+      return;
+    }
     var baseSats = interpolateSatellites(state.year);
     var activeDots = mapSatellitesToVisualCount(baseSats);
     var pick = Math.floor(rand() * Math.max(1, activeDots));
@@ -784,7 +879,8 @@
       satData[pIdx],
       satData[pIdx + 1],
       satData[pIdx + 2] + state.simTime * satData[pIdx + 3],
-      satData[pIdx + 4]
+      satData[pIdx + 4],
+      channel
     );
   }
 
@@ -842,12 +938,337 @@
     return yrs.toFixed(1) + " yrs";
   }
 
+  function formatCompactNumber(n) {
+    if (n >= 1000000000) return (n / 1000000000).toFixed(2).replace(/\.00$/, "") + "B";
+    if (n >= 1000000) return (n / 1000000).toFixed(2).replace(/\.00$/, "") + "M";
+    if (n >= 10000) return Math.round(n / 1000) + "k";
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return Math.round(n).toLocaleString("en-US");
+  }
+
+  function formatImpactRate(ratePerYear) {
+    if (!ratePerYear || ratePerYear <= 0) return "0 / yr";
+    if (ratePerYear < 12) return ratePerYear.toFixed(1) + " / yr";
+    if (ratePerYear < 365) return Math.round(ratePerYear / 12).toLocaleString("en-US") + " / mo";
+    if (ratePerYear < 8760) return Math.round(ratePerYear / 365).toLocaleString("en-US") + " / day";
+    var perHour = ratePerYear / 8760;
+    if (perHour >= 1000) return formatCompactNumber(perHour) + " / hr";
+    return Math.round(perHour).toLocaleString("en-US") + " / hr";
+  }
+
+  function formatDoublingTime(yrs, activeSats) {
+    if (activeSats <= 0) return "Lockout";
+    if (!yrs || !isFinite(yrs) || yrs <= 0) return "–";
+    var hours = yrs * 8760;
+    if (hours < 1) return Math.max(1, Math.round(hours * 60)) + " min";
+    if (hours < 48) return Math.round(hours) + " hr";
+    if (yrs < 1 / 12) return Math.max(1, Math.round(yrs * 365)) + " d";
+    if (yrs < 1) return Math.round(yrs * 12) + " mo";
+    return yrs.toFixed(1) + " yrs";
+  }
+
+  function getCascadePhase(activeSats, baseSats, debris, d0) {
+    if (activeSats <= 0) {
+      return { label: "Orbital Lockout", cls: "is-lockout" };
+    }
+    if (debris >= d0 * 15 || activeSats < baseSats * 0.85) {
+      return { label: "Exponential Runaway", cls: "is-runaway" };
+    }
+    if (debris >= d0 * 2.5) {
+      return { label: "Building Cascade", cls: "is-building" };
+    }
+    return { label: "Initial Impact", cls: "is-initial" };
+  }
+
+  function pushCascadeHistoryPoint(t, s, d, rate) {
+    if (cascadeHistory.length >= MAX_HISTORY_POINTS) {
+      var compacted = [cascadeHistory[0]];
+      for (var i = 1; i < cascadeHistory.length - 1; i += 2) {
+        compacted.push(cascadeHistory[i]);
+      }
+      compacted.push(cascadeHistory[cascadeHistory.length - 1]);
+      cascadeHistory = compacted;
+    }
+    cascadeHistory.push({ t: t, s: s, d: d, rate: rate });
+    lastRecordedD = d;
+    lastRecordedS = s;
+    lastRecordedT = t;
+  }
+
+  function stepKesslerCascade(simYearsDelta) {
+    var baseSats = interpolateSatellites(state.year);
+    var params = getKineticParams(baseSats);
+    var remaining = simYearsDelta;
+    var step = 0;
+    var burstSS = 0;
+    var burstDS = 0;
+    var burstDD = 0;
+
+    while (remaining > 0 && state.activeSatellites > 0 && step < 32) {
+      step++;
+      var S = state.activeSatellites;
+      var D = state.trackableDebris;
+      var rateSS = S >= 2 ? params.kSS * S * (S - 1) * 0.5 : 0;
+      var rateDS = params.kDS * D * S;
+      var rateDD = D >= 2 ? params.kDD * D * (D - 1) * 0.5 : 0;
+      var totalRate = rateSS + rateDS + rateDD;
+
+      var satLossRate = 2 * rateSS + rateDS;
+      var ddEffective = Math.max(0, (params.yieldDD - 2) * Math.max(0, 1 - D / params.maxLethalDebris));
+      var dGrowthRate = rateSS * params.yieldSS + rateDS * (params.yieldDS - 1) + rateDD * ddEffective;
+
+      var maxSubDt = remaining;
+      if (satLossRate > 0) {
+        maxSubDt = Math.min(maxSubDt, Math.max(1, S * 0.06) / satLossRate);
+      }
+      if (dGrowthRate > 0) {
+        maxSubDt = Math.min(maxSubDt, Math.max(1000, D * 0.12) / dGrowthRate);
+      }
+      var subDt = step === 32 ? remaining : Math.min(remaining, maxSubDt);
+      remaining -= subDt;
+      state.simElapsedYears += subDt;
+
+      state.accSS += rateSS * subDt;
+      state.accDS += rateDS * subDt;
+      state.accDD += rateDD * subDt;
+
+      var hitsSS = Math.floor(state.accSS);
+      var hitsDS = Math.floor(state.accDS);
+      var hitsDD = Math.floor(state.accDD);
+      state.accSS -= hitsSS;
+      state.accDS -= hitsDS;
+      state.accDD -= hitsDD;
+
+      var ssApplied = Math.min(hitsSS, Math.floor(state.activeSatellites / 2));
+      state.activeSatellites -= ssApplied * 2;
+      var dsApplied = Math.min(hitsDS, state.activeSatellites);
+      state.activeSatellites -= dsApplied;
+      var ddApplied = D >= 2 ? hitsDD : 0;
+
+      if (ssApplied > 0 || dsApplied > 0 || ddApplied > 0) {
+        state.colSS += ssApplied;
+        state.colDS += dsApplied;
+        state.colDD += ddApplied;
+        state.collisionEvents = state.colSS + state.colDS + state.colDD;
+
+        var dDelta =
+          ssApplied * params.yieldSS +
+          dsApplied * (params.yieldDS - 1) +
+          Math.round(ddApplied * ddEffective);
+        state.trackableDebris = Math.min(params.maxLethalDebris, state.trackableDebris + dDelta);
+        state.cascadeDebrisAdded +=
+          ssApplied * params.microSS + dsApplied * params.microDS + ddApplied * params.microDD;
+        if (state.trackableDebris > state.peakLethalDebris) {
+          state.peakLethalDebris = state.trackableDebris;
+        }
+
+        burstSS += ssApplied;
+        burstDS += dsApplied;
+        burstDD += ddApplied;
+      }
+
+      state.currentImpactRate = totalRate;
+      state.doublingTimeYears = dGrowthRate > 0 && D > 0 ? Math.LN2 / (dGrowthRate / D) : null;
+
+      var dJump = lastRecordedD > 0 ? (state.trackableDebris - lastRecordedD) / lastRecordedD : 1;
+      var sDrop = lastRecordedS > 0 ? (lastRecordedS - state.activeSatellites) / lastRecordedS : 0;
+      var tJump = state.simElapsedYears - lastRecordedT;
+      if (dJump >= 0.04 || sDrop >= 0.02 || tJump >= 0.25 || state.activeSatellites <= 0) {
+        pushCascadeHistoryPoint(
+          state.simElapsedYears,
+          state.activeSatellites,
+          state.trackableDebris,
+          totalRate
+        );
+      }
+    }
+
+    var totalFired = burstSS + burstDS + burstDD;
+    if (totalFired > 0) {
+      var visualLimit = Math.min(10, totalFired);
+      var ssBursts = burstSS > 0 ? Math.max(1, Math.round((visualLimit * burstSS) / totalFired)) : 0;
+      var dsBursts = burstDS > 0 ? Math.max(1, Math.round((visualLimit * burstDS) / totalFired)) : 0;
+      var ddBursts = Math.max(0, visualLimit - ssBursts - dsBursts);
+      if (burstDD > 0 && ddBursts === 0 && ssBursts + dsBursts < visualLimit) {
+        ddBursts = 1;
+      }
+      for (var vs = 0; vs < ssBursts; vs++) spawnImpactForChannel(0);
+      for (var vd = 0; vd < dsBursts; vd++) spawnImpactForChannel(1);
+      for (var vdd = 0; vdd < ddBursts; vdd++) spawnImpactForChannel(2);
+    }
+  }
+
+  function resizeKesslerChart() {
+    if (!kesslerChartCanvas) return;
+    var rect = kesslerChartCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    var cDpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.round(rect.width * cDpr));
+    var h = Math.max(1, Math.round(rect.height * cDpr));
+    if (kesslerChartCanvas.width !== w || kesslerChartCanvas.height !== h) {
+      kesslerChartCanvas.width = w;
+      kesslerChartCanvas.height = h;
+    }
+    if (chartCtx) {
+      chartCtx.setTransform(cDpr, 0, 0, cDpr, 0, 0);
+    }
+  }
+
+  function renderKesslerChart() {
+    if (!kesslerChartCanvas || !chartCtx || !kesslerPanel || kesslerPanel.hidden) return;
+    resizeKesslerChart();
+    var rect = kesslerChartCanvas.getBoundingClientRect();
+    var w = rect.width;
+    var h = rect.height;
+    if (w < 24 || h < 24) return;
+
+    chartCtx.clearRect(0, 0, w, h);
+    if (cascadeHistory.length === 0) return;
+
+    var isDark = resolveEffectiveTheme() === "dark";
+    var gridColor = isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(17, 18, 20, 0.08)";
+    var axisColor = isDark ? "#9ca3af" : "#595d63";
+    var debrisStroke = isDark ? "#f87171" : "#b91c1c";
+    var debrisFill = isDark ? "rgba(248, 113, 113, 0.16)" : "rgba(185, 28, 28, 0.12)";
+    var satStroke = isDark ? "#f2f3f5" : "#111214";
+
+    var padL = 44;
+    var padR = 10;
+    var padT = 10;
+    var padB = 18;
+    var plotW = Math.max(10, w - padL - padR);
+    var plotH = Math.max(10, h - padT - padB);
+
+    var maxT = Math.max(0.1, state.simElapsedYears, cascadeHistory[cascadeHistory.length - 1].t);
+    var baseS = Math.max(1, interpolateSatellites(state.year));
+    var maxD = 1;
+    for (var i = 0; i < cascadeHistory.length; i++) {
+      if (cascadeHistory[i].d > maxD) maxD = cascadeHistory[i].d;
+    }
+
+    var isLog = state.chartScale === "log";
+    var minLog = Math.floor(Math.log10(Math.max(100, cascadeHistory[0].d)));
+    var maxLog = Math.max(minLog + 1, Math.ceil(Math.log10(Math.max(1000, maxD))));
+
+    function yForDebris(dVal) {
+      if (isLog) {
+        var normLog = clamp((Math.log10(Math.max(1, dVal)) - minLog) / (maxLog - minLog), 0, 1);
+        return padT + plotH * (1 - normLog);
+      }
+      var normLin = clamp(dVal / maxD, 0, 1);
+      return padT + plotH * (1 - normLin);
+    }
+
+    chartCtx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    chartCtx.textBaseline = "middle";
+
+    if (isLog) {
+      var decadeSpan = maxLog - minLog;
+      var stepDecade = decadeSpan > 4 ? Math.ceil(decadeSpan / 4) : 1;
+      for (var exp = minLog; exp <= maxLog; exp += stepDecade) {
+        var gy = padT + plotH * (1 - (exp - minLog) / decadeSpan);
+        chartCtx.strokeStyle = gridColor;
+        chartCtx.lineWidth = 1;
+        chartCtx.beginPath();
+        chartCtx.moveTo(padL, gy);
+        chartCtx.lineTo(padL + plotW, gy);
+        chartCtx.stroke();
+
+        chartCtx.fillStyle = axisColor;
+        chartCtx.textAlign = "right";
+        chartCtx.fillText(formatCompactNumber(Math.pow(10, exp)), padL - 5, gy);
+      }
+    } else {
+      var ticks = [0, 0.5, 1];
+      for (var ti = 0; ti < ticks.length; ti++) {
+        var frac = ticks[ti];
+        var gyLin = padT + plotH * (1 - frac);
+        chartCtx.strokeStyle = gridColor;
+        chartCtx.lineWidth = 1;
+        chartCtx.beginPath();
+        chartCtx.moveTo(padL, gyLin);
+        chartCtx.lineTo(padL + plotW, gyLin);
+        chartCtx.stroke();
+
+        chartCtx.fillStyle = axisColor;
+        chartCtx.textAlign = "right";
+        chartCtx.fillText(frac === 0 ? "0" : formatCompactNumber(maxD * frac), padL - 5, gyLin);
+      }
+    }
+
+    chartCtx.fillStyle = axisColor;
+    chartCtx.textBaseline = "top";
+    chartCtx.textAlign = "left";
+    chartCtx.fillText("0", padL, padT + plotH + 4);
+    chartCtx.textAlign = "right";
+    chartCtx.fillText(formatElapsed(maxT), padL + plotW, padT + plotH + 4);
+
+    // Active Satellites curve (normalized 0..100% of starting fleet)
+    chartCtx.save();
+    chartCtx.strokeStyle = satStroke;
+    chartCtx.globalAlpha = 0.65;
+    chartCtx.lineWidth = 1.5;
+    chartCtx.setLineDash([3, 3]);
+    chartCtx.beginPath();
+    for (var si = 0; si < cascadeHistory.length; si++) {
+      var ptS = cascadeHistory[si];
+      var sx = padL + (ptS.t / maxT) * plotW;
+      var sy = padT + plotH * (1 - clamp(ptS.s / baseS, 0, 1));
+      if (si === 0) chartCtx.moveTo(sx, sy);
+      else chartCtx.lineTo(sx, sy);
+    }
+    chartCtx.stroke();
+    chartCtx.restore();
+
+    // Lethal Debris area + curve
+    chartCtx.beginPath();
+    for (var di = 0; di < cascadeHistory.length; di++) {
+      var ptD = cascadeHistory[di];
+      var dx = padL + (ptD.t / maxT) * plotW;
+      var dy = yForDebris(ptD.d);
+      if (di === 0) chartCtx.moveTo(dx, dy);
+      else chartCtx.lineTo(dx, dy);
+    }
+    var lastPt = cascadeHistory[cascadeHistory.length - 1];
+    var lastX = padL + (lastPt.t / maxT) * plotW;
+    var lastY = yForDebris(lastPt.d);
+    chartCtx.lineTo(lastX, padT + plotH);
+    chartCtx.lineTo(padL + (cascadeHistory[0].t / maxT) * plotW, padT + plotH);
+    chartCtx.closePath();
+    chartCtx.fillStyle = debrisFill;
+    chartCtx.fill();
+
+    chartCtx.beginPath();
+    for (var li = 0; li < cascadeHistory.length; li++) {
+      var ptL = cascadeHistory[li];
+      var lx = padL + (ptL.t / maxT) * plotW;
+      var ly = yForDebris(ptL.d);
+      if (li === 0) chartCtx.moveTo(lx, ly);
+      else chartCtx.lineTo(lx, ly);
+    }
+    chartCtx.strokeStyle = debrisStroke;
+    chartCtx.lineWidth = 2;
+    chartCtx.stroke();
+
+    chartCtx.beginPath();
+    chartCtx.arc(lastX, lastY, 3, 0, Math.PI * 2);
+    chartCtx.fillStyle = debrisStroke;
+    chartCtx.fill();
+  }
+
   var lastDisplayYear = null;
   var lastSatText = null;
   var lastDebrisText = null;
   var lastContextHtml = null;
   var lastElapsedText = null;
   var lastCollisionText = null;
+  var lastColSSText = null;
+  var lastColDSText = null;
+  var lastColDDText = null;
+  var lastLethalText = null;
+  var lastRateText = null;
+  var lastDoublingText = null;
+  var lastPhaseLabel = null;
 
   function updateUI() {
     var displayYear = Math.round(state.year);
@@ -860,7 +1281,7 @@
 
     if (!state.kesslerActive && state.collisionEvents === 0) {
       state.activeSatellites = interpolateSatellites(state.year);
-      state.trackableDebris = Math.round(400 + state.activeSatellites * 0.35);
+      state.trackableDebris = getBaselineShellDebris(state.activeSatellites);
     }
 
     var cascadeComplete = state.kesslerActive && state.activeSatellites <= 0;
@@ -872,7 +1293,18 @@
 
       if (cascadeComplete) {
         if (kesslerEndStats) {
-          kesslerEndStats.textContent = "0 active satellites · " + debrisText + " debris objects";
+          kesslerEndStats.textContent =
+            "0 active satellites · " +
+            elapsedText +
+            " · " +
+            debrisText +
+            " debris objects · " +
+            state.colSS.toLocaleString("en-US") +
+            " Sat×Sat · " +
+            state.colDS.toLocaleString("en-US") +
+            " Debris×Sat · " +
+            state.colDD.toLocaleString("en-US") +
+            " Debris×Debris";
         }
         if (kesslerEndCard) {
           kesslerEndCard.hidden = false;
@@ -889,11 +1321,10 @@
         if (stageLegend) {
           stageLegend.hidden = false;
         }
-        var totalN = state.activeSatellites + state.trackableDebris;
         contextHtml =
-          "<strong>Kinetic Cascade Active:</strong> Density N=" +
-          totalN.toLocaleString("en-US") +
-          " drives exponential N² collision escalation.";
+          "<strong>Kinetic Cascade Active:</strong> " +
+          formatCompactNumber(state.trackableDebris) +
+          " lethal fragments (&gt;1cm) across 3 impact channels drive exponential runaway.";
       }
     } else {
       satText = formatCount(state.activeSatellites);
@@ -904,6 +1335,58 @@
         stageLegend.hidden = false;
       }
       contextHtml = milestone.context;
+    }
+
+    if (kesslerPanel) {
+      kesslerPanel.hidden = !state.kesslerActive;
+    }
+
+    var colSSText = state.colSS.toLocaleString("en-US");
+    var colDSText = state.colDS.toLocaleString("en-US");
+    var colDDText = state.colDD.toLocaleString("en-US");
+    var lethalText = formatCompactNumber(state.trackableDebris);
+    var rateText = cascadeComplete ? "Lockout" : formatImpactRate(state.currentImpactRate);
+    var doublingText = formatDoublingTime(state.doublingTimeYears, state.activeSatellites);
+    var baseSatsNow = interpolateSatellites(state.year);
+    var phaseInfo = getCascadePhase(
+      state.activeSatellites,
+      baseSatsNow,
+      state.trackableDebris,
+      getBaselineShellDebris(baseSatsNow)
+    );
+
+    if (colSSReadout && colSSText !== lastColSSText) {
+      lastColSSText = colSSText;
+      colSSReadout.textContent = colSSText;
+    }
+    if (colDSReadout && colDSText !== lastColDSText) {
+      lastColDSText = colDSText;
+      colDSReadout.textContent = colDSText;
+    }
+    if (colDDReadout && colDDText !== lastColDDText) {
+      lastColDDText = colDDText;
+      colDDReadout.textContent = colDDText;
+    }
+    if (lethalDebrisReadout && lethalText !== lastLethalText) {
+      lastLethalText = lethalText;
+      lethalDebrisReadout.textContent = lethalText;
+    }
+    if (impactRateReadout && rateText !== lastRateText) {
+      lastRateText = rateText;
+      impactRateReadout.textContent = rateText;
+    }
+    if (doublingTimeReadout && doublingText !== lastDoublingText) {
+      lastDoublingText = doublingText;
+      doublingTimeReadout.textContent = doublingText;
+    }
+    if (kesslerPhaseBadge && phaseInfo.label !== lastPhaseLabel) {
+      lastPhaseLabel = phaseInfo.label;
+      kesslerPhaseBadge.textContent = phaseInfo.label;
+      kesslerPhaseBadge.className = "kessler-phase-badge " + phaseInfo.cls;
+    }
+
+    if (state.kesslerActive) {
+      renderKesslerChart();
     }
 
     if (displayYear !== lastDisplayYear) {
@@ -996,6 +1479,7 @@
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (earthWebGL) earthWebGL.resize();
+    if (state.kesslerActive) renderKesslerChart();
     needsFrozenDraw = true;
   }
 
@@ -1054,40 +1538,19 @@
       }
 
       if (state.kesslerActive && state.activeSatellites > 0) {
-        var params = getKineticParams(interpolateSatellites(state.year));
         var simYearsDelta = dt * 0.5 * state.speed;
-        state.simElapsedYears += simYearsDelta;
+        stepKesslerCascade(simYearsDelta);
 
-        var N = state.activeSatellites + state.trackableDebris;
-        var ratePerYear = params.kEff * (N * N);
-        state.collisionAccumulator += ratePerYear * simYearsDelta;
+        if (!state.showDebris && state.collisionEvents > 0) {
+          state.showDebris = true;
+          debrisSwitch.checked = true;
+          debrisMetricWrap.hidden = false;
+          debrisLegendItem.hidden = false;
+        }
 
-        if (state.collisionAccumulator >= 1) {
-          var batch = Math.floor(state.collisionAccumulator);
-          state.collisionAccumulator -= batch;
-          state.collisionEvents += batch;
-
-          var satsLost = Math.min(state.activeSatellites, batch * params.lossPerImpact);
-          state.activeSatellites -= satsLost;
-          state.trackableDebris += batch * params.debrisPerImpact;
-          state.cascadeDebrisAdded += batch * params.microDebrisPerImpact;
-
-          var visualBursts = Math.min(8, batch);
-          for (var v = 0; v < visualBursts; v++) {
-            spawnRandomImpact();
-          }
-
-          if (!state.showDebris && state.collisionEvents > 0) {
-            state.showDebris = true;
-            debrisSwitch.checked = true;
-            debrisMetricWrap.hidden = false;
-            debrisLegendItem.hidden = false;
-          }
-
-          if (state.activeSatellites <= 0) {
-            state.activeSatellites = 0;
-            needsFrozenDraw = true;
-          }
+        if (state.activeSatellites <= 0) {
+          state.activeSatellites = 0;
+          needsFrozenDraw = true;
         }
 
         updateUI();
@@ -1100,7 +1563,7 @@
 
     hasActiveFlashes = false;
     for (var fAge = 0; fAge < flashLen; fAge++) {
-      var fAgeIdx = fAge * 5 + 4;
+      var fAgeIdx = fAge * 6 + 4;
       if (flashBuf[fAgeIdx] < 1) {
         flashBuf[fAgeIdx] += dt * 2.4;
         if (flashBuf[fAgeIdx] < 1) {
@@ -1190,24 +1653,51 @@
       }
     }
 
-    // 2. Spawned Collision Cascade Debris (Capped Ring Buffer)
+    // 1b. Kessler Orbital Debris Veil (thickens logarithmically with lethal debris)
+    if (state.kesslerActive) {
+      var d0Shell = getBaselineShellDebris(baseSats);
+      var excessDebris = Math.max(0, state.trackableDebris - d0Shell);
+      if (excessDebris > 0) {
+        var veilIntensity = clamp(Math.log10(1 + excessDebris) / 8.5, 0, 1);
+        var veilGrad = ctx.createRadialGradient(
+          cx,
+          cy,
+          earthRadius * 0.92,
+          cx,
+          cy,
+          earthRadius * 1.24
+        );
+        veilGrad.addColorStop(0, "rgba(220, 38, 38, 0)");
+        veilGrad.addColorStop(0.45, "rgba(234, 88, 12, " + (veilIntensity * 0.16).toFixed(3) + ")");
+        veilGrad.addColorStop(0.8, "rgba(220, 38, 38, " + (veilIntensity * 0.22).toFixed(3) + ")");
+        veilGrad.addColorStop(1, "rgba(220, 38, 38, 0)");
+        ctx.fillStyle = veilGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, earthRadius * 1.24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2. Spawned Collision Cascade Debris (Capped Ring Buffer with Precomputed Trig & Cooling)
     if (cascadeDebrisLen > 0) {
+      var ringCap = getCascadeRingCap(baseSats);
       var drawCascadeCount = Math.min(cascadeDebrisLen, maxCascadeDraw);
-      var orangeFill = isDark ? "#fb923c" : "#ea580c";
-      var redFill = isDark ? "#f87171" : "#dc2626";
-      for (var c = 0; c < drawCascadeCount; c++) {
-        var cIdx = c * 6;
-        var incC = cascadeDebrisBuf[cIdx];
-        var raanC = cascadeDebrisBuf[cIdx + 1];
-        var phaseC = cascadeDebrisBuf[cIdx + 2] + state.simTime * cascadeDebrisBuf[cIdx + 3];
-        var rC = earthRadius * cascadeDebrisBuf[cIdx + 4];
+      var hotFill = isDark ? "#fbbf24" : "#ea580c";
+      var warmFill = isDark ? "#fb923c" : "#dc2626";
+      var coolFill = isDark ? "#f87171" : "#b91c1c";
+      for (var k = 0; k < drawCascadeCount; k++) {
+        var slot = (cascadeDebrisHead - 1 - k + ringCap * 2) % ringCap;
+        var cIdx = slot * 6;
+        var ageSim = state.simTime - cascadeDebrisBuf[cIdx + 3];
+        var phaseC = cascadeDebrisBuf[cIdx] + ageSim * cascadeDebrisBuf[cIdx + 1];
+        var rC = earthRadius * cascadeDebrisBuf[cIdx + 2];
         projectOrbital(
           Math.cos(phaseC),
           Math.sin(phaseC),
-          Math.cos(raanC),
-          Math.sin(raanC),
-          Math.cos(incC),
-          Math.sin(incC),
+          casCosR[slot],
+          casSinR[slot],
+          casCosI[slot],
+          casSinI[slot],
           cosYaw,
           sinYaw,
           cosPitch,
@@ -1215,8 +1705,9 @@
         );
 
         if (projZ > -0.15) {
-          ctx.fillStyle = cascadeDebrisBuf[cIdx + 5] > 0.5 ? orangeFill : redFill;
-          ctx.fillRect(cx + projX * rC, cy - projY * rC, 1.6, 1.6);
+          ctx.fillStyle = ageSim < 1.2 ? hotFill : ageSim < 4.0 ? warmFill : coolFill;
+          var dotSz = cascadeDebrisBuf[cIdx + 5];
+          ctx.fillRect(cx + projX * rC, cy - projY * rC, dotSz, dotSz);
         }
       }
     }
@@ -1293,7 +1784,7 @@
 
     // 4. Impact Flashes on the 3D Globe
     for (var fl = 0; fl < flashLen; fl++) {
-      var flIdx = fl * 5;
+      var flIdx = fl * 6;
       var age = flashBuf[flIdx + 4];
       if (age >= 1) continue;
 
@@ -1301,6 +1792,7 @@
       var raanF = flashBuf[flIdx + 1];
       var phaseF = flashBuf[flIdx + 2] + state.simTime * 0.22;
       var rF = earthRadius * flashBuf[flIdx + 3];
+      var channelF = flashBuf[flIdx + 5];
       projectOrbital(
         Math.cos(phaseF),
         Math.sin(phaseF),
@@ -1318,10 +1810,14 @@
         var pxF = cx + projX * rF;
         var pyF = cy - projY * rF;
         var alpha = 1 - age;
-        var radiusF = 2.5 + age * 6;
+        var scaleF = channelF === 0 ? 1.45 : channelF === 1 ? 1.0 : 0.65;
+        var radiusF = (2.5 + age * 6.5) * scaleF;
         ctx.beginPath();
         ctx.arc(pxF, pyF, radiusF, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(251, 146, 60, " + (alpha * 0.85).toFixed(2) + ")";
+        ctx.fillStyle =
+          (channelF === 2 ? "rgba(248, 113, 113, " : "rgba(251, 146, 60, ") +
+          (alpha * 0.85).toFixed(2) +
+          ")";
         ctx.fill();
         ctx.beginPath();
         ctx.arc(pxF, pyF, radiusF * 0.45, 0, Math.PI * 2);
@@ -1340,7 +1836,7 @@
     if (state.kesslerActive && state.activeSatellites > 0 && frameMs > 0 && frameMs < 200) {
       avgFrameMs = avgFrameMs * 0.8 + frameMs * 0.2;
       if (avgFrameMs > 28) {
-        maxCascadeDraw = Math.max(600, Math.round(maxCascadeDraw * 0.85));
+        maxCascadeDraw = Math.max(1200, Math.round(maxCascadeDraw * 0.85));
       }
     }
 
@@ -1441,15 +1937,46 @@
     state.lockedType = null;
     setHoveredType(null);
     satTooltip.hidden = true;
-    // Seed 1 initial conjunction so N^2 kinetic feedback starts proportionally to the year
-    var params = getKineticParams(state.activeSatellites);
+
+    // Seed 1 initial Sat x Sat conjunction (~1,000 lethal fragments)
+    var baseSats = interpolateSatellites(state.year);
+    var params = getKineticParams(baseSats);
+    state.colSS = 1;
     state.collisionEvents = 1;
-    state.activeSatellites = Math.max(0, state.activeSatellites - params.lossPerImpact);
-    state.trackableDebris += params.debrisPerImpact;
-    state.cascadeDebrisAdded += params.microDebrisPerImpact;
-    spawnRandomImpact();
+    state.activeSatellites = Math.max(0, state.activeSatellites - 2);
+    state.trackableDebris = params.d0 + params.yieldSS;
+    state.cascadeDebrisAdded = params.microSS;
+    state.peakLethalDebris = state.trackableDebris;
+
+    var S0 = state.activeSatellites;
+    var D0 = state.trackableDebris;
+    var rSS0 = S0 >= 2 ? params.kSS * S0 * (S0 - 1) * 0.5 : 0;
+    var rDS0 = params.kDS * D0 * S0;
+    var rDD0 = D0 >= 2 ? params.kDD * D0 * (D0 - 1) * 0.5 : 0;
+    var totalRate0 = rSS0 + rDS0 + rDD0;
+    var dGrowth0 =
+      rSS0 * params.yieldSS + rDS0 * (params.yieldDS - 1) + rDD0 * (params.yieldDD - 2);
+    state.currentImpactRate = totalRate0;
+    state.doublingTimeYears = dGrowth0 > 0 && D0 > 0 ? Math.LN2 / (dGrowth0 / D0) : null;
+
+    pushCascadeHistoryPoint(0, S0, D0, totalRate0);
+    spawnImpactForChannel(0);
+    if (kesslerPanel) {
+      kesslerPanel.hidden = false;
+      resizeKesslerChart();
+    }
     updateUI();
     announceTelemetry(buildTelemetryAnnouncement("Kessler Syndrome cascade started. Space debris shown."));
+  }
+
+  for (var cs = 0; cs < chartScaleRadios.length; cs++) {
+    chartScaleRadios[cs].addEventListener("change", function () {
+      if (this.checked) {
+        state.chartScale = this.value === "log" ? "log" : "linear";
+        renderKesslerChart();
+        announceTelemetry("Cascade chart set to " + state.chartScale + " scale.");
+      }
+    });
   }
 
   function resetKesslerCascade() {
