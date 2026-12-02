@@ -429,6 +429,27 @@ input:focus-visible {
   border-radius: var(--radius-pill);
 }
 
+.legend-fieldset,
+.milestones-fieldset,
+.speed-presets-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.legend-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.legend-option {
+  position: relative;
+  display: inline-flex;
+}
+
 .legend-type-btn {
   appearance: none;
   background: none;
@@ -448,10 +469,15 @@ input:focus-visible {
 .legend-type-btn:hover,
 .legend-type-btn:focus-visible,
 .legend-type-btn.is-active,
-.legend-type-btn[aria-pressed="true"] {
+.legend-type-radio:checked + .legend-type-btn {
   background-color: var(--bg-surface-subtle);
   border-color: var(--border-hairline);
   color: var(--text-primary);
+}
+
+.legend-type-radio:focus-visible + .legend-type-btn {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .legend-item {
@@ -471,21 +497,21 @@ input:focus-visible {
 
 .legend-type-btn[data-sat-type="starlink"]:hover .legend-swatch,
 .legend-type-btn[data-sat-type="starlink"].is-active .legend-swatch,
-.legend-type-btn[data-sat-type="starlink"][aria-pressed="true"] .legend-swatch {
+.legend-type-radio:checked + .legend-type-btn[data-sat-type="starlink"] .legend-swatch {
   background-color: #2563eb;
   border-color: #2563eb;
 }
 
 .legend-type-btn[data-sat-type="starmind"]:hover .legend-swatch,
 .legend-type-btn[data-sat-type="starmind"].is-active .legend-swatch,
-.legend-type-btn[data-sat-type="starmind"][aria-pressed="true"] .legend-swatch {
+.legend-type-radio:checked + .legend-type-btn[data-sat-type="starmind"] .legend-swatch {
   background-color: #d97706;
   border-color: #d97706;
 }
 
 .legend-type-btn[data-sat-type="others"]:hover .legend-swatch,
 .legend-type-btn[data-sat-type="others"].is-active .legend-swatch,
-.legend-type-btn[data-sat-type="others"][aria-pressed="true"] .legend-swatch {
+.legend-type-radio:checked + .legend-type-btn[data-sat-type="others"] .legend-swatch {
   background-color: #0d9488;
   border-color: #0d9488;
 }
@@ -660,7 +686,7 @@ input:focus-visible {
   background-color: rgba(185, 28, 28, 0.08);
 }
 
-.kessler-btn[aria-pressed="true"] {
+.kessler-btn.is-active {
   background-color: var(--debris-color);
   color: #ffffff;
 }
@@ -732,17 +758,23 @@ input:focus-visible {
   transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
-.debris-switch[aria-checked="true"] .switch-track {
+.debris-switch-input:checked + .switch-track {
   background-color: var(--debris-color);
   border-color: var(--debris-color);
 }
 
-.debris-switch[aria-checked="true"] .switch-thumb {
+.debris-switch-input:checked + .switch-track .switch-thumb {
   transform: translateX(16px);
   background-color: #ffffff;
 }
 
+.debris-switch-input:focus-visible + .switch-track {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .debris-switch {
+  position: relative;
   appearance: none;
   background: none;
   border: none;
@@ -765,7 +797,13 @@ input:focus-visible {
   gap: 0.5rem;
 }
 
+.milestone-option {
+  position: relative;
+  display: flex;
+}
+
 .milestone-btn {
+  flex: 1;
   appearance: none;
   background-color: var(--bg-surface-subtle);
   border: 1px solid var(--border-hairline);
@@ -784,10 +822,15 @@ input:focus-visible {
   border-color: var(--text-secondary);
 }
 
-.milestone-btn[aria-pressed="true"] {
+.milestone-radio:checked + .milestone-btn {
   background-color: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
+}
+
+.milestone-radio:focus-visible + .milestone-btn {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .milestone-year {
@@ -874,6 +917,11 @@ input:focus-visible {
   gap: 0.25rem;
 }
 
+.speed-preset-option {
+  position: relative;
+  display: inline-flex;
+}
+
 .speed-preset-btn {
   appearance: none;
   background: var(--bg-surface-subtle);
@@ -892,10 +940,15 @@ input:focus-visible {
   border-color: var(--text-secondary);
 }
 
-.speed-preset-btn[aria-pressed="true"] {
+.speed-preset-radio:checked + .speed-preset-btn {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
+}
+
+.speed-preset-radio:focus-visible + .speed-preset-btn {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .cascade-telemetry {

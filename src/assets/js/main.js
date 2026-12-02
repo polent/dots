@@ -7,6 +7,8 @@
   var root = document.documentElement;
   var themeToggle = document.getElementById("themeToggle");
   var themeLabel = document.getElementById("themeLabel");
+  var themeLive = document.getElementById("themeLive");
+  var themeLiveTimer = null;
 
   function getStoredTheme() {
     try {
@@ -40,11 +42,26 @@
       themeLabel.textContent = current === "dark" ? "Light" : "Dark";
     }
     if (themeToggle) {
-      themeToggle.setAttribute("aria-pressed", current === "dark" ? "true" : "false");
       themeToggle.setAttribute(
         "aria-label",
         current === "dark" ? "Switch to light color theme" : "Switch to dark color theme"
       );
+    }
+    if (theme && themeLive) {
+      var themeMsg = current === "dark" ? "Dark color theme enabled." : "Light color theme enabled.";
+      if (themeLiveTimer) {
+        clearTimeout(themeLiveTimer);
+        themeLiveTimer = null;
+      }
+      if (themeLive.textContent === themeMsg) {
+        themeLive.textContent = "";
+        themeLiveTimer = setTimeout(function () {
+          themeLive.textContent = themeMsg;
+          themeLiveTimer = null;
+        }, 20);
+      } else {
+        themeLive.textContent = themeMsg;
+      }
     }
   }
 
@@ -77,6 +94,7 @@
   var yearReadout = document.getElementById("yearReadout");
   var milestoneContext = document.getElementById("milestoneContext");
   var satCount = document.getElementById("satCount");
+  var telemetryLive = document.getElementById("telemetryLive");
   var yearSlider = document.getElementById("yearSlider");
   var playPauseBtn = document.getElementById("playPauseBtn");
   var playPauseLabel = document.getElementById("playPauseLabel");
@@ -93,10 +111,12 @@
   var kesslerResetBtn = document.getElementById("kesslerResetBtn");
   var speedSlider = document.getElementById("speedSlider");
   var speedReadout = document.getElementById("speedReadout");
-  var speedPresetBtns = document.querySelectorAll(".speed-preset-btn");
+  var speedPresetRadios = document.querySelectorAll(".speed-preset-radio");
   var elapsedReadout = document.getElementById("elapsedReadout");
   var collisionReadout = document.getElementById("collisionReadout");
-  var milestoneBtns = document.querySelectorAll(".milestone-btn");
+  var milestoneRadios = document.querySelectorAll(".milestone-radio");
+  var milestoneLabels = document.querySelectorAll(".milestone-btn");
+  var legendTypeRadios = document.querySelectorAll(".legend-type-radio");
   var legendTypeBtns = document.querySelectorAll(".legend-type-btn");
   var satTooltip = document.getElementById("satTooltip");
   var stageWrapper = document.querySelector(".stage-wrapper");
@@ -609,16 +629,24 @@
     starmind: "<strong>Starmind</strong> — Polar sun-synchronous",
     others: "<strong>Others</strong> — OneWeb, Kuiper &amp; legacy LEO",
   };
+  var TYPE_ANNOUNCEMENTS = {
+    all: "Showing all satellite types.",
+    starlink: "Highlighting Starlink: ~53° inclined LEO.",
+    starmind: "Highlighting Starmind: Polar sun-synchronous.",
+    others: "Highlighting Others: OneWeb, Kuiper & legacy LEO.",
+  };
 
   function syncLegendUI() {
     var activeType = state.hoveredType || state.lockedType;
+    for (var r = 0; r < legendTypeRadios.length; r++) {
+      var radio = legendTypeRadios[r];
+      radio.checked = radio.value === (state.lockedType || "all");
+    }
     for (var k = 0; k < legendTypeBtns.length; k++) {
       var btn = legendTypeBtns[k];
       var btnType = btn.getAttribute("data-sat-type");
-      var isLocked = state.lockedType === btnType;
-      var isHighlighted = activeType === btnType;
+      var isHighlighted = btnType === "all" ? !activeType : activeType === btnType;
       btn.classList.toggle("is-active", isHighlighted);
-      btn.setAttribute("aria-pressed", isLocked ? "true" : "false");
     }
   }
 
@@ -654,6 +682,47 @@
     };
   }
 
+  var telemetryLiveTimer = null;
+  var sliderAnnounceTimer = null;
+  var cascadeCompletionAnnounced = false;
+
+  function announceTelemetry(text) {
+    if (!telemetryLive || !text) return;
+    if (telemetryLiveTimer) {
+      clearTimeout(telemetryLiveTimer);
+      telemetryLiveTimer = null;
+    }
+    if (telemetryLive.textContent === text) {
+      telemetryLive.textContent = "";
+      telemetryLiveTimer = setTimeout(function () {
+        telemetryLive.textContent = text;
+        telemetryLiveTimer = null;
+      }, 20);
+    } else {
+      telemetryLive.textContent = text;
+    }
+  }
+
+  function buildTelemetryAnnouncement(prefix) {
+    var parts = [];
+    if (prefix) parts.push(prefix);
+    parts.push("Year " + Math.round(state.year) + ".");
+    if (milestoneContext) {
+      var ctxText = milestoneContext.textContent.replace(/\s+/g, " ").trim();
+      if (ctxText) parts.push(ctxText);
+    }
+    if (satCount) {
+      parts.push("Active LEO Satellites: " + satCount.textContent + ".");
+    }
+    if (state.showDebris && debrisCount) {
+      parts.push("Space Debris (1mm to 10cm): " + debrisCount.textContent + ".");
+    }
+    if (state.kesslerActive && state.activeSatellites <= 0 && elapsedReadout && collisionReadout) {
+      parts.push("Elapsed: " + elapsedReadout.textContent + ". Collisions: " + collisionReadout.textContent + ".");
+    }
+    return parts.join(" ");
+  }
+
   function resetKineticSimulation(year) {
     state.year = year;
     state.simElapsedYears = 0;
@@ -664,6 +733,7 @@
     state.collisionAccumulator = 0;
     state.kesslerActive = false;
     state.stoppedEarly = false;
+    cascadeCompletionAnnounced = false;
     cascadeDebrisHead = 0;
     cascadeDebrisLen = 0;
     flashHead = 0;
@@ -758,10 +828,10 @@
     if (speedReadout) {
       speedReadout.textContent = speedText;
     }
-    for (var s = 0; s < speedPresetBtns.length; s++) {
-      var pBtn = speedPresetBtns[s];
-      var pSpeed = Number(pBtn.getAttribute("data-speed"));
-      pBtn.setAttribute("aria-pressed", Math.abs(pSpeed - state.speed) < 0.0001 ? "true" : "false");
+    for (var s = 0; s < speedPresetRadios.length; s++) {
+      var pRadio = speedPresetRadios[s];
+      var pSpeed = Number(pRadio.value);
+      pRadio.checked = Math.abs(pSpeed - state.speed) < 0.0001;
     }
   }
 
@@ -880,20 +950,18 @@
 
     yearSlider.value = state.year.toFixed(1);
 
-    for (var m = 0; m < milestoneBtns.length; m++) {
-      var btn = milestoneBtns[m];
-      var btnYear = Number(btn.getAttribute("data-year"));
-      var pressed = btnYear === milestone.year && Math.abs(state.year - btnYear) < 0.6;
-      btn.setAttribute("aria-pressed", pressed ? "true" : "false");
+    for (var m = 0; m < milestoneRadios.length; m++) {
+      var radio = milestoneRadios[m];
+      var btnYear = Number(radio.value);
+      radio.checked = !state.kesslerActive && btnYear === milestone.year && Math.abs(state.year - btnYear) < 0.6;
     }
 
-    playPauseBtn.setAttribute("aria-pressed", state.playing ? "true" : "false");
     playPauseLabel.textContent = state.playing ? "Pause" : "Play";
     playIcon.hidden = state.playing;
     pauseIcon.hidden = !state.playing;
 
     if (kesslerBtn && kesslerBtnLabel) {
-      kesslerBtn.setAttribute("aria-pressed", state.kesslerActive ? "true" : "false");
+      kesslerBtn.classList.toggle("is-active", state.kesslerActive);
       kesslerBtnLabel.textContent = state.kesslerActive ? "Reset Orbit" : "Kessler Syndrome";
     }
 
@@ -972,12 +1040,17 @@
 
       if (state.playing && !state.kesslerActive) {
         state.year += dt * 0.55 * speedScale;
+        var reachedEnd = false;
         if (state.year > 2040) {
           state.year = 2040;
           state.playing = false;
+          reachedEnd = true;
         }
         state.activeSatellites = interpolateSatellites(state.year);
         updateUI();
+        if (reachedEnd) {
+          announceTelemetry(buildTelemetryAnnouncement("Simulation reached 2040."));
+        }
       }
 
       if (state.kesslerActive && state.activeSatellites > 0) {
@@ -1006,7 +1079,7 @@
 
           if (!state.showDebris && state.collisionEvents > 0) {
             state.showDebris = true;
-            debrisSwitch.setAttribute("aria-checked", "true");
+            debrisSwitch.checked = true;
             debrisMetricWrap.hidden = false;
             debrisLegendItem.hidden = false;
           }
@@ -1018,6 +1091,10 @@
         }
 
         updateUI();
+        if (state.activeSatellites <= 0 && !cascadeCompletionAnnounced) {
+          cascadeCompletionAnnounced = true;
+          announceTelemetry(buildTelemetryAnnouncement());
+        }
       }
     }
 
@@ -1278,19 +1355,56 @@
     state.playing = !state.playing;
     needsFrozenDraw = true;
     updateUI();
+    if (state.playing) {
+      announceTelemetry("Simulation playing from year " + Math.round(state.year) + ".");
+    } else {
+      announceTelemetry(buildTelemetryAnnouncement("Simulation paused."));
+    }
   });
 
   yearSlider.addEventListener("input", function () {
     resetKineticSimulation(parseFloat(yearSlider.value));
     state.playing = false;
     updateUI();
+    if (sliderAnnounceTimer) {
+      clearTimeout(sliderAnnounceTimer);
+    }
+    sliderAnnounceTimer = setTimeout(function () {
+      sliderAnnounceTimer = null;
+      announceTelemetry(buildTelemetryAnnouncement());
+    }, 300);
   });
 
-  for (var b = 0; b < milestoneBtns.length; b++) {
-    milestoneBtns[b].addEventListener("click", function () {
-      resetKineticSimulation(Number(this.getAttribute("data-year")));
-      state.playing = false;
-      updateUI();
+  yearSlider.addEventListener("change", function () {
+    if (sliderAnnounceTimer) {
+      clearTimeout(sliderAnnounceTimer);
+      sliderAnnounceTimer = null;
+    }
+    announceTelemetry(buildTelemetryAnnouncement());
+  });
+
+  function selectMilestone(year) {
+    resetKineticSimulation(year);
+    state.playing = false;
+    updateUI();
+    announceTelemetry(buildTelemetryAnnouncement());
+  }
+
+  for (var b = 0; b < milestoneRadios.length; b++) {
+    milestoneRadios[b].addEventListener("change", function () {
+      if (this.checked) {
+        selectMilestone(Number(this.value));
+      }
+    });
+  }
+
+  for (var ml = 0; ml < milestoneLabels.length; ml++) {
+    milestoneLabels[ml].addEventListener("click", function () {
+      var targetId = this.getAttribute("for");
+      var radio = targetId ? document.getElementById(targetId) : null;
+      if (radio && radio.checked) {
+        selectMilestone(Number(radio.value));
+      }
     });
   }
 
@@ -1300,18 +1414,20 @@
     });
   }
 
-  for (var sp = 0; sp < speedPresetBtns.length; sp++) {
-    speedPresetBtns[sp].addEventListener("click", function () {
-      setSpeed(Number(this.getAttribute("data-speed")));
+  for (var sp = 0; sp < speedPresetRadios.length; sp++) {
+    speedPresetRadios[sp].addEventListener("change", function () {
+      if (this.checked) {
+        setSpeed(Number(this.value));
+      }
     });
   }
 
-  debrisSwitch.addEventListener("click", function () {
-    state.showDebris = !state.showDebris;
-    debrisSwitch.setAttribute("aria-checked", state.showDebris ? "true" : "false");
+  debrisSwitch.addEventListener("change", function () {
+    state.showDebris = debrisSwitch.checked;
     debrisMetricWrap.hidden = !state.showDebris;
     debrisLegendItem.hidden = !state.showDebris;
     needsFrozenDraw = true;
+    announceTelemetry(buildTelemetryAnnouncement(state.showDebris ? "Space debris shown." : "Space debris hidden."));
   });
 
   function startKesslerCascade() {
@@ -1319,7 +1435,7 @@
     state.kesslerActive = true;
     state.playing = true;
     state.showDebris = true;
-    debrisSwitch.setAttribute("aria-checked", "true");
+    debrisSwitch.checked = true;
     debrisMetricWrap.hidden = false;
     debrisLegendItem.hidden = false;
     state.lockedType = null;
@@ -1333,11 +1449,13 @@
     state.cascadeDebrisAdded += params.microDebrisPerImpact;
     spawnRandomImpact();
     updateUI();
+    announceTelemetry(buildTelemetryAnnouncement("Kessler Syndrome cascade started. Space debris shown."));
   }
 
   function resetKesslerCascade() {
     resetKineticSimulation(state.year);
     updateUI();
+    announceTelemetry(buildTelemetryAnnouncement("Orbit reset."));
   }
 
   if (kesslerBtn) {
@@ -1361,24 +1479,35 @@
     (function (btn) {
       var t = btn.getAttribute("data-sat-type");
       btn.addEventListener("mouseenter", function () {
-        if (!state.kesslerActive) setHoveredType(t);
+        if (!state.kesslerActive) setHoveredType(t === "all" ? null : t);
       });
       btn.addEventListener("mouseleave", function () {
         setHoveredType(null);
       });
-      btn.addEventListener("focus", function () {
-        if (!state.kesslerActive) setHoveredType(t);
+    })(legendTypeBtns[l]);
+  }
+
+  for (var lr = 0; lr < legendTypeRadios.length; lr++) {
+    (function (radio) {
+      var t = radio.value;
+      radio.addEventListener("focus", function () {
+        if (!state.kesslerActive) setHoveredType(t === "all" ? null : t);
       });
-      btn.addEventListener("blur", function () {
+      radio.addEventListener("blur", function () {
         setHoveredType(null);
       });
-      btn.addEventListener("click", function () {
-        if (state.kesslerActive) return;
-        state.lockedType = state.lockedType === t ? null : t;
+      radio.addEventListener("change", function () {
+        if (!this.checked) return;
+        if (state.kesslerActive) {
+          syncLegendUI();
+          return;
+        }
+        state.lockedType = t === "all" ? null : t;
         syncLegendUI();
         needsFrozenDraw = true;
+        announceTelemetry(TYPE_ANNOUNCEMENTS[t] || "");
       });
-    })(legendTypeBtns[l]);
+    })(legendTypeRadios[lr]);
   }
 
   /* ------------------------------------------------------------------
@@ -1520,9 +1649,13 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.code === "Escape" && (state.lockedType || state.hoveredType)) {
+      var hadLockedType = Boolean(state.lockedType);
       state.lockedType = null;
       setHoveredType(null);
       satTooltip.hidden = true;
+      if (hadLockedType) {
+        announceTelemetry(TYPE_ANNOUNCEMENTS.all);
+      }
       return;
     }
     if (
@@ -1530,6 +1663,7 @@
       document.activeElement &&
       document.activeElement.tagName !== "BUTTON" &&
       document.activeElement.tagName !== "INPUT" &&
+      document.activeElement.tagName !== "LABEL" &&
       document.activeElement.tagName !== "A"
     ) {
       e.preventDefault();

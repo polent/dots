@@ -138,6 +138,7 @@ const requiredSimIds = [
   "yearReadout",
   "milestoneContext",
   "satCount",
+  "telemetryLive",
   "debrisMetricWrap",
   "globeContainer",
   "earthDisc",
@@ -161,6 +162,7 @@ const requiredSimIds = [
   "elapsedReadout",
   "collisionReadout",
   "themeToggle",
+  "themeLive",
 ];
 for (const id of requiredSimIds) {
   assert.ok(indexHtml.includes(`id="${id}"`), `Missing Stitch element id="${id}" in index.html`);
@@ -264,8 +266,13 @@ auditSeoAndA11y(disclaimerHtml, "https://dots.polente.de/disclaimer.html", "Tech
 auditSeoAndA11y(compatDisclaimerHtml, "https://dots.polente.de/disclaimer.html", "TechArticle", "#article-content");
 
 // 4. Simulation-specific, Editorial, LICENSE & README checks
-assert.ok(indexHtml.includes('role="switch"'), "Debris toggle must have role=switch");
-assert.ok(indexHtml.includes('aria-live="polite"'), "Year readout / tooltip must have aria-live=polite");
+assert.ok(!indexHtml.includes("aria-pressed"), "index.html must not use aria-pressed toggles");
+assert.ok(!disclaimerHtml.includes("aria-pressed"), "disclaimer.html must not use aria-pressed toggles");
+assert.ok(indexHtml.includes('role="switch"') && indexHtml.includes('type="checkbox"'), "Debris toggle must be a native checkbox with role=switch");
+assert.ok(indexHtml.includes('type="radio" name="milestone"'), "Milestones must use native radio inputs");
+assert.ok(indexHtml.includes('type="radio" name="speed-preset"'), "Speed presets must use native radio inputs");
+assert.ok(indexHtml.includes('type="radio" name="sat-type"'), "Satellite legend must use native radio inputs");
+assert.ok(indexHtml.includes('id="telemetryLive"') && indexHtml.includes('aria-live="polite"'), "Telemetry live region must have aria-live=polite");
 assert.ok(indexHtml.includes('role="img"'), "Orbital canvas must have role=img");
 assert.ok(indexHtml.includes('tabindex="0"'), "Orbital canvas must be keyboard focusable via tabindex=0");
 assert.ok(indexHtml.includes('alt="High-brightness NASA Blue Marble'), "Earth image must have descriptive alt text");
@@ -360,26 +367,56 @@ async function runBrowserTests() {
     page.on("pageerror", (err) => runtimeErrors.push(err.message));
     await page.goto(`${baseUrl}/`);
 
-    // Milestone button 2040 -> 1.04M+
+    // Milestone radio 2040 -> 1.04M+ & telemetry live announcement
     await page.click('.milestone-btn[data-year="2040"]');
     assert.equal(await page.textContent("#yearReadout"), "2040");
     assert.equal(await page.textContent("#satCount"), "1.04M+");
+    assert.equal(await page.isChecked('.milestone-radio[data-year="2040"]'), true);
+    const live2040 = await page.textContent("#telemetryLive");
+    assert.ok(
+      live2040 && live2040.includes("Year 2040") && live2040.includes("Black Star") && live2040.includes("1.04M+"),
+      `Unexpected telemetryLive for 2040: ${live2040}`
+    );
 
-    // Milestone button 2018 -> ~400
+    // Milestone radio 2018 -> ~400 & telemetry live announcement
     await page.click('.milestone-btn[data-year="2018"]');
     assert.equal(await page.textContent("#yearReadout"), "2018");
     assert.equal(await page.textContent("#satCount"), "~400");
+    assert.equal(await page.isChecked('.milestone-radio[data-year="2018"]'), true);
+    const live2018 = await page.textContent("#telemetryLive");
+    assert.ok(
+      live2018 && live2018.includes("Year 2018") && live2018.includes("Pre-Starlink") && live2018.includes("~400"),
+      `Unexpected telemetryLive for 2018: ${live2018}`
+    );
 
-    // Debris toggle reveals metric & legend
-    assert.equal(await page.getAttribute("#debrisSwitch", "aria-checked"), "false");
-    await page.click("#debrisSwitch");
-    assert.equal(await page.getAttribute("#debrisSwitch", "aria-checked"), "true");
+    // Year slider keyboard change updates telemetryLive
+    await page.focus("#yearSlider");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(400);
+    const liveSlider = await page.textContent("#telemetryLive");
+    assert.ok(
+      liveSlider && liveSlider.includes("Year ") && liveSlider.includes("Active LEO Satellites:"),
+      `Expected slider change in telemetryLive, got: ${liveSlider}`
+    );
+
+    // Debris toggle (native checkbox switch) reveals metric, legend & announces
+    assert.equal(await page.isChecked("#debrisSwitch"), false);
+    await page.click("label.debris-switch");
+    assert.equal(await page.isChecked("#debrisSwitch"), true);
     assert.equal(await page.isVisible("#debrisMetricWrap"), true);
     assert.equal(await page.isVisible("#debrisLegendItem"), true);
+    const liveDebris = await page.textContent("#telemetryLive");
+    assert.ok(liveDebris && liveDebris.includes("231,000,000+"), `Expected debris count in telemetryLive: ${liveDebris}`);
 
-    // Legend lock toggle
+    // Legend native radio lock toggle (Starlink -> All)
     await page.click('.legend-type-btn[data-sat-type="starlink"]');
-    assert.equal(await page.getAttribute('.legend-type-btn[data-sat-type="starlink"]', "aria-pressed"), "true");
+    assert.equal(await page.isChecked('.legend-type-radio[data-sat-type="starlink"]'), true);
+    const liveStarlink = await page.textContent("#telemetryLive");
+    assert.ok(liveStarlink && liveStarlink.includes("Starlink"), `Expected Starlink in telemetryLive: ${liveStarlink}`);
+    await page.click('.legend-type-btn[data-sat-type="all"]');
+    assert.equal(await page.isChecked('.legend-type-radio[data-sat-type="all"]'), true);
+    const liveAll = await page.textContent("#telemetryLive");
+    assert.ok(liveAll && liveAll.includes("all satellite types"), `Expected all satellite types in telemetryLive: ${liveAll}`);
 
     // 3D Globe rotates automatically over time even when timeline year is paused
     const autoYawStart = Number(await page.getAttribute("#orbitalCanvas", "data-rot-yaw"));
@@ -410,10 +447,12 @@ async function runBrowserTests() {
     const yawAfterKey = Number(await page.getAttribute("#orbitalCanvas", "data-rot-yaw"));
     assert.ok(yawAfterKey > yawAfterDrag + 0.05, `Expected ArrowRight yaw increase: ${yawAfterDrag} -> ${yawAfterKey}`);
 
-    // Theme toggle switches data-theme
+    // Theme toggle switches data-theme and announces via themeLive
     await page.click("#themeToggle");
     const themeAfterFirst = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
     assert.ok(themeAfterFirst === "dark" || themeAfterFirst === "light");
+    const themeLiveFirst = await page.textContent("#themeLive");
+    assert.ok(themeLiveFirst && themeLiveFirst.includes("color theme enabled"), `Unexpected themeLive: ${themeLiveFirst}`);
     await page.click("#themeToggle");
     const themeAfterSecond = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
     assert.notEqual(themeAfterFirst, themeAfterSecond);
@@ -428,7 +467,7 @@ async function runBrowserTests() {
     ]) {
       await page.click(`.speed-preset-btn[data-speed="${dataSpeed}"]`);
       assert.equal(await page.textContent("#speedReadout"), expectedLabel);
-      assert.equal(await page.getAttribute(`.speed-preset-btn[data-speed="${dataSpeed}"]`, "aria-pressed"), "true");
+      assert.equal(await page.isChecked(`.speed-preset-radio[data-speed="${dataSpeed}"]`), true);
     }
 
     // Early-year (2018) cascade starts slowly rather than completing immediately
@@ -445,8 +484,10 @@ async function runBrowserTests() {
     await page.click('.milestone-btn[data-year="2038"]');
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
     await page.click("#kesslerBtn");
-    assert.equal(await page.getAttribute("#kesslerBtn", "aria-pressed"), "true");
+    assert.equal(await page.evaluate(() => document.getElementById("kesslerBtn").classList.contains("is-active")), true);
     assert.equal(await page.textContent("#kesslerBtnLabel"), "Reset Orbit");
+    const liveKesslerStart = await page.textContent("#telemetryLive");
+    assert.ok(liveKesslerStart && liveKesslerStart.includes("Kessler Syndrome cascade started"), `Unexpected Kessler start live text: ${liveKesslerStart}`);
     await page.waitForFunction(
       () => {
         const el = document.getElementById("debrisCount");
@@ -465,12 +506,19 @@ async function runBrowserTests() {
     assert.equal(await page.textContent("#kesslerEndTitle"), "The Sky Is Closed.");
     const endStats = await page.textContent("#kesslerEndStats");
     assert.ok(endStats && endStats.includes("0 active satellites"), `Unexpected end stats: ${endStats}`);
+    const liveKesslerComplete = await page.textContent("#telemetryLive");
+    assert.ok(
+      liveKesslerComplete && liveKesslerComplete.includes("Kessler Syndrome Complete"),
+      `Expected Kessler completion in telemetryLive: ${liveKesslerComplete}`
+    );
     await page.click("#kesslerResetBtn");
     await page.click('.speed-preset-btn[data-speed="1"]');
     assert.equal(await page.isVisible("#kesslerEndCard"), false);
-    assert.equal(await page.getAttribute("#kesslerBtn", "aria-pressed"), "false");
+    assert.equal(await page.evaluate(() => document.getElementById("kesslerBtn").classList.contains("is-active")), false);
     assert.equal(await page.textContent("#kesslerBtnLabel"), "Kessler Syndrome");
     assert.equal(await page.textContent("#collisionReadout"), "0");
+    const liveReset = await page.textContent("#telemetryLive");
+    assert.ok(liveReset && liveReset.includes("Orbit reset"), `Expected Orbit reset in telemetryLive: ${liveReset}`);
 
     // Navigation to Why This Matters
     await page.click('a.nav-link[href="disclaimer.html"]');

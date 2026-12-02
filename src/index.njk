@@ -13,7 +13,7 @@ skipLabel: "Skip to orbital simulation"
 ---
 <main id="main-stage" class="sim-main">
   <section class="telemetry-bar" aria-label="Simulation telemetry">
-    <h1 id="yearReadout" class="year-readout" aria-live="polite">2026</h1>
+    <h1 id="yearReadout" class="year-readout">2026</h1>
     <p id="milestoneContext" class="milestone-context">
       <strong>Today (2026):</strong> Just over 11,000 active Starlink satellites plus rival systems (Amazon, OneWeb, Chinese operators) and 231M+ space debris objects (ESA, Feb 1, 2026).
     </p>
@@ -27,6 +27,7 @@ skipLabel: "Skip to orbital simulation"
         <span id="debrisCount" class="metric-value metric-value--debris">231,000,000+</span>
       </div>
     </div>
+    <div id="telemetryLive" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   </section>
 
   <section class="stage-wrapper" aria-label="Interactive Earth and satellite orbit visualization">
@@ -71,19 +72,39 @@ skipLabel: "Skip to orbital simulation"
       </div>
     </div>
 
-    <div class="stage-legend" role="group" aria-label="Satellite types">
-      <button type="button" class="legend-type-btn" data-sat-type="starlink" aria-pressed="false">
-        <span class="legend-swatch" aria-hidden="true"></span>
-        <span>Starlink</span>
-      </button>
-      <button type="button" class="legend-type-btn" data-sat-type="starmind" aria-pressed="false">
-        <span class="legend-swatch" aria-hidden="true"></span>
-        <span>Starmind</span>
-      </button>
-      <button type="button" class="legend-type-btn" data-sat-type="others" aria-pressed="false">
-        <span class="legend-swatch" aria-hidden="true"></span>
-        <span>Others</span>
-      </button>
+    <div class="stage-legend">
+      <fieldset class="legend-fieldset">
+        <legend class="sr-only">Highlight satellite type</legend>
+        <div class="legend-options">
+          <span class="legend-option">
+            <input type="radio" name="sat-type" id="satType-all" class="legend-type-radio sr-only" value="all" data-sat-type="all" checked>
+            <label for="satType-all" class="legend-type-btn is-active" data-sat-type="all">
+              <span>All</span>
+            </label>
+          </span>
+          <span class="legend-option">
+            <input type="radio" name="sat-type" id="satType-starlink" class="legend-type-radio sr-only" value="starlink" data-sat-type="starlink">
+            <label for="satType-starlink" class="legend-type-btn" data-sat-type="starlink">
+              <span class="legend-swatch" aria-hidden="true"></span>
+              <span>Starlink</span>
+            </label>
+          </span>
+          <span class="legend-option">
+            <input type="radio" name="sat-type" id="satType-starmind" class="legend-type-radio sr-only" value="starmind" data-sat-type="starmind">
+            <label for="satType-starmind" class="legend-type-btn" data-sat-type="starmind">
+              <span class="legend-swatch" aria-hidden="true"></span>
+              <span>Starmind</span>
+            </label>
+          </span>
+          <span class="legend-option">
+            <input type="radio" name="sat-type" id="satType-others" class="legend-type-radio sr-only" value="others" data-sat-type="others">
+            <label for="satType-others" class="legend-type-btn" data-sat-type="others">
+              <span class="legend-swatch" aria-hidden="true"></span>
+              <span>Others</span>
+            </label>
+          </span>
+        </div>
+      </fieldset>
       <span class="legend-item" id="debrisLegendItem" hidden>
         <span class="legend-swatch legend-swatch--debris" aria-hidden="true"></span>
         <span>Debris</span>
@@ -93,7 +114,7 @@ skipLabel: "Skip to orbital simulation"
 
   <section class="controls-panel" aria-label="Timeline controls">
     <div class="controls-top-row">
-      <button type="button" id="playPauseBtn" class="play-btn" aria-pressed="true">
+      <button type="button" id="playPauseBtn" class="play-btn">
         <svg id="playIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
           <polygon points="5 3 19 12 5 21 5 3"></polygon>
         </svg>
@@ -123,26 +144,33 @@ skipLabel: "Skip to orbital simulation"
         <span class="slider-bound" aria-hidden="true">2040</span>
       </div>
 
-      <button type="button" id="debrisSwitch" class="debris-switch" role="switch" aria-checked="false">
+      <label class="debris-switch">
+        <input type="checkbox" id="debrisSwitch" class="debris-switch-input sr-only" role="switch">
         <span class="switch-track" aria-hidden="true">
           <span class="switch-thumb"></span>
         </span>
         <span>Show Space Debris</span>
-      </button>
+      </label>
 
-      <button type="button" id="kesslerBtn" class="kessler-btn" aria-pressed="false">
+      <button type="button" id="kesslerBtn" class="kessler-btn">
         <span id="kesslerBtnLabel">Kessler Syndrome</span>
       </button>
     </div>
 
-    <div class="milestones-row" role="group" aria-label="Historical and projected milestones">
-      {% for m in site.milestones %}
-      <button type="button" class="milestone-btn" data-year="{{ m.year }}" aria-pressed="{% if m.year == 2026 %}true{% else %}false{% endif %}">
-        <span class="milestone-year">{{ m.year }}</span>
-        <span class="milestone-name">{{ m.title }}</span>
-      </button>
-      {% endfor %}
-    </div>
+    <fieldset class="milestones-fieldset">
+      <legend class="sr-only">Historical and projected milestones</legend>
+      <div class="milestones-row">
+        {% for m in site.milestones %}
+        <div class="milestone-option">
+          <input type="radio" name="milestone" id="milestone-{{ m.year }}" class="milestone-radio sr-only" value="{{ m.year }}" data-year="{{ m.year }}"{% if m.year == 2026 %} checked{% endif %}>
+          <label for="milestone-{{ m.year }}" class="milestone-btn" data-year="{{ m.year }}">
+            <span class="milestone-year">{{ m.year }}</span>
+            <span class="milestone-name">{{ m.title }}</span>
+          </label>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
 
     <div class="controls-meta-row">
       <div class="speed-control">
@@ -162,18 +190,42 @@ skipLabel: "Skip to orbital simulation"
           aria-valuetext="1x"
         >
         <span id="speedReadout" class="speed-readout">1x</span>
-        <div class="speed-presets" role="group" aria-label="Speed presets">
-          <button type="button" class="speed-preset-btn" data-speed="0.01" aria-pressed="false" aria-label="100 times slower (0.01x)">0.01x</button>
-          <button type="button" class="speed-preset-btn" data-speed="0.02" aria-pressed="false" aria-label="50 times slower (0.02x)">0.02x</button>
-          <button type="button" class="speed-preset-btn" data-speed="0.1" aria-pressed="false" aria-label="10 times slower (0.1x)">0.1x</button>
-          <button type="button" class="speed-preset-btn" data-speed="1" aria-pressed="true">1x</button>
-          <button type="button" class="speed-preset-btn" data-speed="10" aria-pressed="false">10x</button>
-          <button type="button" class="speed-preset-btn" data-speed="50" aria-pressed="false">50x</button>
-          <button type="button" class="speed-preset-btn" data-speed="100" aria-pressed="false">100x</button>
-        </div>
+        <fieldset class="speed-presets-fieldset">
+          <legend class="sr-only">Speed presets</legend>
+          <div class="speed-presets">
+            <span class="speed-preset-option">
+              <input type="radio" name="speed-preset" id="speed-0-01" class="speed-preset-radio sr-only" value="0.01" data-speed="0.01" aria-label="100 times slower (0.01x)">
+              <label for="speed-0-01" class="speed-preset-btn" data-speed="0.01">0.01x</label>
+            </span>
+            <span class="speed-preset-option">
+              <input type="radio" name="speed-preset" id="speed-0-02" class="speed-preset-radio sr-only" value="0.02" data-speed="0.02" aria-label="50 times slower (0.02x)">
+              <label for="speed-0-02" class="speed-preset-btn" data-speed="0.02">0.02x</label>
+            </span>
+            <span class="speed-preset-option">
+              <input type="radio" name="speed-preset" id="speed-0-1" class="speed-preset-radio sr-only" value="0.1" data-speed="0.1" aria-label="10 times slower (0.1x)">
+              <label for="speed-0-1" class="speed-preset-btn" data-speed="0.1">0.1x</label>
+            </span>
+            <span class="speed-preset-option">
+              <input type="radio" name="speed-preset" id="speed-1" class="speed-preset-radio sr-only" value="1" data-speed="1" checked>
+              <label for="speed-1" class="speed-preset-btn" data-speed="1">1x</label>
+            </span>
+            <span class="speed-preset-option">
+              <input type="radio" name="speed-preset" id="speed-10" class="speed-preset-radio sr-only" value="10" data-speed="10">
+              <label for="speed-10" class="speed-preset-btn" data-speed="10">10x</label>
+            </span>
+            <span class="speed-preset-option">
+              <input type="radio" name="speed-preset" id="speed-50" class="speed-preset-radio sr-only" value="50" data-speed="50">
+              <label for="speed-50" class="speed-preset-btn" data-speed="50">50x</label>
+            </span>
+            <span class="speed-preset-option">
+              <input type="radio" name="speed-preset" id="speed-100" class="speed-preset-radio sr-only" value="100" data-speed="100">
+              <label for="speed-100" class="speed-preset-btn" data-speed="100">100x</label>
+            </span>
+          </div>
+        </fieldset>
       </div>
 
-      <div class="cascade-telemetry" aria-live="polite">
+      <div class="cascade-telemetry">
         <span>Elapsed: <strong id="elapsedReadout">0 mo</strong></span>
         <span>Collisions: <strong id="collisionReadout">0</strong></span>
       </div>
